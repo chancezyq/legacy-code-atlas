@@ -680,6 +680,11 @@ test("transaction v3 cleanup verifies SkillBackup while transaction v2 keeps its
   const complete = topLevelFunction(installer, "Complete-InstallTransaction");
   const removeVerifiedBackup = topLevelFunction(installer, "Remove-VerifiedLegacyBackup");
 
+  assert.match(
+    removeVerifiedBackup,
+    /\[Parameter\(Mandatory\s*=\s*\$true\)\]\[AllowEmptyString\(\)\]\[string\]\$ExpectedSha256/,
+    "fresh installs must be able to skip an absent backup with an empty prior hash",
+  );
   assertOrdered(removeVerifiedBackup, [
     "Get-PathEntryWithoutFollowingTarget $Backup",
     "Get-ContentHash $Backup",
@@ -786,8 +791,8 @@ test("Windows installer stages all content and commits through a recoverable jou
     assert.match(loadTransaction, new RegExp(`\\.${pathField}\\b`));
   }
 
-  const recoveryCall = installer.indexOf("\nRecover-InstallTransaction\n");
-  const manifestLoad = installer.indexOf("\n$existingManifest = Get-InstallManifest");
+  const recoveryCall = installer.search(/(?:^|\r?\n)Recover-InstallTransaction\r?\n/u);
+  const manifestLoad = installer.search(/(?:^|\r?\n)\$existingManifest = Get-InstallManifest/u);
   assert.ok(recoveryCall >= 0, "installer never invokes startup transaction recovery");
   assert.ok(manifestLoad >= 0, "installer never loads its ownership manifest");
   assert.ok(recoveryCall < manifestLoad, "transaction recovery must run before manifest validation");

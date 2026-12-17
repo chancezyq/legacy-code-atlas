@@ -3,12 +3,13 @@ import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { analyzeProject, analyzeProjectDetailed } from "../src/analyzer.mjs";
 import { FACT_SCHEMA, PARSER_VERSIONS, parserKindFor } from "../src/file-facts.mjs";
 import { serializeGraph } from "../src/graph.mjs";
 
-const projectRoot = new URL("./fixtures/legacy-shop", import.meta.url).pathname;
+const projectRoot = fileURLToPath(new URL("./fixtures/legacy-shop", import.meta.url));
 
 function edge(graph, source, type, target) {
   return graph.edges.find((candidate) => candidate.source === source && candidate.type === type && candidate.target === target);
@@ -236,8 +237,9 @@ test("cache write failures become diagnostics without discarding the graph", asy
     errorCode: "ENOSPC",
     message: "Unable to write file cache",
   }]);
-  assert.equal(JSON.stringify(detailed).includes(root), true);
-  assert.equal(JSON.stringify(detailed.diagnostics).includes(root), false);
+  const escapedRoot = JSON.stringify(root).slice(1, -1);
+  assert.equal(JSON.stringify(detailed).includes(escapedRoot), true);
+  assert.equal(JSON.stringify(detailed.diagnostics).includes(escapedRoot), false);
 });
 
 test("detailed timings stay finite and nonnegative for every finite clock reading", async () => {
@@ -296,14 +298,14 @@ function boundaryFixture(root, overrides = {}) {
 }
 
 test("detailed diagnostics reject machine absolute paths in every published text field", async (t) => {
-  const root = "/company/legacy-project";
+  const root = path.resolve("company", "legacy-project");
   const cases = [
     ["POSIX code", "code", "ERR at /Users/alice/project/src/A.java"],
     ["Windows operation", "operation", "read C:\\Users\\alice\\project\\src\\A.java"],
     ["UNC errorCode", "errorCode", "\\\\server\\share\\project\\src\\A.java"],
     ["file URL message", "message", "failure at file:///Users/alice/project/src/A.java"],
     ["known project root", "message", `failure inside ${root}`],
-    ["known absolute source", "message", `failure inside ${root}/src/A.java`],
+    ["known absolute source", "message", `failure inside ${path.join(root, "src", "A.java")}`],
     ["arbitrary data root", "message", "failed at /data/company/private.sql"],
     ["arbitrary workspace root", "message", "failed at /workspace/company/src/A.java"],
     ["route marker cannot hide a later path", "message", "Request /Users/profile failed at /data/company/private.sql"],
@@ -326,7 +328,7 @@ test("detailed diagnostics reject machine absolute paths in every published text
               root,
               files: [{
                 path: "src/A.java",
-                absolutePath: `${root}/src/A.java`,
+                absolutePath: path.join(root, "src/A.java"),
                 language: "java",
                 category: "code",
                 size: 10,

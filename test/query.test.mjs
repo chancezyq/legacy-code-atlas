@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { analyzeProject } from "../src/analyzer.mjs";
 import { renderTraceMarkdown } from "../src/render.mjs";
@@ -7,7 +8,7 @@ import { parseFileBuffer } from "../src/file-facts.mjs";
 import { materializeRecords } from "../src/materializer.mjs";
 import { searchGraph, traceFeature, traceProcedure, traceStatement, traceTable, traceUrl, traverseGraph } from "../src/query.mjs";
 
-const projectRoot = new URL("./fixtures/legacy-shop", import.meta.url).pathname;
+const projectRoot = fileURLToPath(new URL("./fixtures/legacy-shop", import.meta.url));
 
 test("feature trace follows the request-to-database chain", async () => {
   const graph = await analyzeProject(projectRoot);

@@ -5,10 +5,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 const run = promisify(execFile);
-const cli = new URL("../bin/legacy-code-atlas.mjs", import.meta.url).pathname;
-const fixture = new URL("./fixtures/legacy-shop", import.meta.url).pathname;
+const cli = fileURLToPath(new URL("../bin/legacy-code-atlas.mjs", import.meta.url));
+const fixture = fileURLToPath(new URL("./fixtures/legacy-shop", import.meta.url));
 
 async function projectCopy(t) {
   const root = await mkdtemp(path.join(tmpdir(), "legacy-atlas-cli-"));

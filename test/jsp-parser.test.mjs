@@ -4,9 +4,8 @@ import test from "node:test";
 
 import { extractJavaScriptRequests, parseJsp } from "../src/parsers/jsp.mjs";
 
-function elapsedCpuMilliseconds(startedAt) {
-  const elapsed = process.cpuUsage(startedAt);
-  return (elapsed.user + elapsed.system) / 1_000;
+function elapsedMilliseconds(startedAt) {
+  return Number(process.hrtime.bigint() - startedAt) / 1_000_000;
 }
 
 const fixture = new URL("./fixtures/legacy-shop/web/order/audit.jsp", import.meta.url);
@@ -706,9 +705,9 @@ test("JSP parser keeps raw-text offsets stable after Unicode case expansion", ()
 
 test("JSP parser masks repeated unclosed comments without quadratic rescanning", () => {
   const content = "<%--".repeat(24_000);
-  const startedAt = process.cpuUsage();
+  const startedAt = process.hrtime.bigint();
   const result = parseJsp(content, "WebRoot/unclosed.jsp");
-  const elapsedMs = elapsedCpuMilliseconds(startedAt);
+  const elapsedMs = elapsedMilliseconds(startedAt);
 
   assert.deepEqual(result.requests, []);
   assert.ok(elapsedMs < 3_000, `24,000 unclosed comment markers took ${elapsedMs.toFixed(1)} ms`);
@@ -716,9 +715,13 @@ test("JSP parser masks repeated unclosed comments without quadratic rescanning",
 
 test("JSP parser rejects repeated malformed tags without quadratic rescanning", () => {
   const measure = (count) => {
-    const startedAt = process.cpuUsage();
-    const result = parseJsp("<form ".repeat(count), "WebRoot/malformed.jsp");
-    return { elapsedMs: elapsedCpuMilliseconds(startedAt), result };
+    const content = "<form ".repeat(count);
+    const startedAt = process.hrtime.bigint();
+    let result;
+    for (let iteration = 0; iteration < 10; iteration += 1) {
+      result = parseJsp(content, "WebRoot/malformed.jsp");
+    }
+    return { elapsedMs: elapsedMilliseconds(startedAt), result };
   };
 
   measure(200);
@@ -750,9 +753,12 @@ test("JSP parser keeps scanning after comparison text and rejects invalid marker
   assert.deepEqual(parsed.requests.map(({ url }) => url), ["/found.do"]);
 
   const measure = (count) => {
-    const startedAt = process.cpuUsage();
-    parseJsp("<1".repeat(count), "WebRoot/invalid.jsp");
-    return elapsedCpuMilliseconds(startedAt);
+    const content = "<1".repeat(count);
+    const startedAt = process.hrtime.bigint();
+    for (let iteration = 0; iteration < 10; iteration += 1) {
+      parseJsp(content, "WebRoot/invalid.jsp");
+    }
+    return elapsedMilliseconds(startedAt);
   };
   measure(500);
   const ratios = [];

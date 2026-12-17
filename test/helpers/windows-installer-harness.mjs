@@ -8,6 +8,7 @@ import {
   readFile,
   readdir,
   readlink,
+  realpath,
   rm,
   symlink,
   writeFile,
@@ -91,11 +92,11 @@ export async function createWindowsInstallerSandbox(t, options = {}) {
   if (typeof prefix !== "string" || prefix.length === 0 || /[\\/]/.test(prefix)) {
     throw new TypeError("sandbox prefix must be a non-empty path segment");
   }
-  const root = await mkdtemp(path.join(tmpdir(), prefix));
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), prefix)));
   const homeDir = path.join(root, "home");
   const configDir = path.join(root, "opencode-config");
   await Promise.all([
-    mkdir(homeDir, { recursive: true }),
+    mkdir(path.join(homeDir, "AppData", "Roaming"), { recursive: true }),
     mkdir(configDir, { recursive: true }),
   ]);
 

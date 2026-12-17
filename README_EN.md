@@ -313,4 +313,4 @@ $env:ATLAS_BENCH_SAMPLES = 3
 npm run benchmark
 ```
 
-The previous development run on Node.js v25.9.0 measured a baseline median of 15,363.46 ms and a candidate median of 1,000.13 ms across 500 generated fixture groups and 3 samples, a `15.36x` speedup. The current working tree measured 15,569.92 ms versus 939.54 ms, a `16.57x` speedup. Real company projects should still be measured separately.
+The previous development run on Node.js v25.9.0 measured a baseline median of 15,363.46 ms and a candidate median of 1,000.13 ms across 500 generated fixture groups and 3 samples, a `15.36x` speedup. The latest run measured 16,086.57 ms versus 1,033.72 ms, a `15.56x` speedup. Real company projects should still be measured separately.

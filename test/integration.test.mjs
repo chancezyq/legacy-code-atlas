@@ -195,7 +195,7 @@ test("atlas defines index state handling after context recovery", async () => {
 test("atlas rejects trailing slash-command content before calling Atlas", async () => {
   const atlasSkill = await readFile(new URL("../integrations/opencode/skills/atlas/SKILL.md", import.meta.url), "utf8");
   const inspectIndex = atlasSkill.search(/first, inspect the slash invocation before running any Atlas command/i);
-  const refusal = atlasSkill.match(/if `\/atlas` contains any other trailing content or argument,([\s\S]*?)(?=\n\notherwise,)/i);
+  const refusal = atlasSkill.match(/if `\/atlas` contains any other trailing content or argument,([\s\S]*?)(?=\r?\n\r?\notherwise,)/i);
   const doctorIndex = atlasSkill.search(/otherwise,[^\n]+only when[^\n]+no arguments[^\n]+run[^\n]+doctor/i);
 
   assert.notEqual(inspectIndex, -1, "the invocation must be inspected before any tool call");

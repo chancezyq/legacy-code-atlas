@@ -1170,7 +1170,7 @@ function Remove-VerifiedLegacyBackup {
     param(
         [Parameter(Mandatory = $true)][string]$Backup,
         [Parameter(Mandatory = $true)][bool]$ExpectedExisted,
-        [Parameter(Mandatory = $true)][string]$ExpectedSha256
+        [Parameter(Mandatory = $true)][AllowEmptyString()][string]$ExpectedSha256
     )
 
     $backupEntry = Get-PathEntryWithoutFollowingTarget $Backup

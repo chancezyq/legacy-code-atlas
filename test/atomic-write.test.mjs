@@ -35,16 +35,27 @@ test("atomic write replaces an existing target without leaving temporary files",
   assert.deepEqual(await readdir(root), ["index.json"]);
 });
 
-test("atomic write preserves an existing target mode unless explicitly overridden", async (t) => {
-  const root = await temporaryDirectory(t);
-  const target = path.join(root, "index.json");
-  await writeFile(target, "old\n", { mode: 0o600 });
+test("atomic write selects the existing target mode unless explicitly overridden", async () => {
+  const requestedModes = [];
+  const io = {
+    async mkdir() {},
+    async stat() { return { mode: 0o600 }; },
+    async open(_temporary, _flags, mode) {
+      requestedModes.push(mode);
+      return {
+        async writeFile() {},
+        async sync() {},
+        async close() {},
+      };
+    },
+    async rename() {},
+    async rm() {},
+  };
 
-  await writeFileAtomic(target, "new\n");
+  await writeFileAtomic("index.json", "new\n", { io });
+  await writeFileAtomic("index.json", "explicit\n", { io, mode: 0o640 });
 
-  assert.equal((await stat(target)).mode & 0o777, 0o600);
-  await writeFileAtomic(target, "explicit\n", { mode: 0o640 });
-  assert.equal((await stat(target)).mode & 0o777, 0o640);
+  assert.deepEqual(requestedModes, [0o600, 0o640]);
 });
 
 test("atomic write keeps the old target and cleans up when rename fails", async (t) => {
