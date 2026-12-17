@@ -213,9 +213,10 @@ function Get-FileHash([string]$LiteralPath, [string]$Algorithm) {
     $stream = [IO.File]::OpenRead($LiteralPath)
     $sha256 = [Security.Cryptography.SHA256]::Create()
     try {
-        return [pscustomobject]@{
+        $result = [pscustomobject]@{
             Hash = ([BitConverter]::ToString($sha256.ComputeHash($stream))).Replace("-", "")
         }
+        return ,$result
     } finally {
         $sha256.Dispose()
         $stream.Dispose()
@@ -1234,6 +1235,9 @@ function Complete-InstallTransaction([psobject]$Transaction) {
             Write-Warning $_.Exception.Message
             $cleanupFailed = $true
         }
+        if ($null -ne (Get-PathEntryWithoutFollowingTarget $Transaction.SkillBackup)) {
+            $cleanupFailed = $true
+        }
     } else {
         if ($null -ne (Get-PathEntryWithoutFollowingTarget $Transaction.SkillBackup)) {
             try {
@@ -1583,9 +1587,16 @@ function Assert-NoUnownedLegacyIntegrationFiles {
             if ($legacySkillEntry.PSIsContainer) {
                 throw "旧 /understand Skill 候选不是普通文件，无法安全识别：$LegacySkillTarget。安装器已保留现场并停止。"
             }
-            [byte[]]$legacySkillBytes = @(
-                Get-Content -LiteralPath $LegacySkillTarget -Encoding Byte -TotalCount 1048576 -ReadCount 0
-            )
+            $legacySkillStream = [IO.File]::OpenRead($LegacySkillTarget)
+            try {
+                $legacySkillLength = [int][Math]::Min(1048576, $legacySkillStream.Length)
+                $legacySkillBytes = New-Object byte[] $legacySkillLength
+                if ($legacySkillLength -gt 0) {
+                    [void]$legacySkillStream.Read($legacySkillBytes, 0, $legacySkillLength)
+                }
+            } finally {
+                $legacySkillStream.Dispose()
+            }
             $legacySkillContent = [Text.Encoding]::UTF8.GetString($legacySkillBytes)
             $hasLegacyAtlasSignature = (
                 $legacySkillContent.Contains(".legacy-code-atlas/bin/legacy-code-atlas.mjs") -or

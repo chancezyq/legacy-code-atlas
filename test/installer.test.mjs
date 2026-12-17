@@ -284,7 +284,7 @@ test("preflight blocks an orphaned pre-rename Atlas Skill without claiming unrel
   );
   assert.match(
     collisionGuard,
-    /Get-Content\s+-LiteralPath\s+\$LegacySkillTarget[\s\S]*?-Encoding\s+Byte[\s\S]*?-TotalCount\s+1048576[\s\S]*?-ReadCount\s+0/,
+    /\[IO[.]File\]::OpenRead\(\$LegacySkillTarget\)[\s\S]*?\[Math\]::Min\(1048576, \$legacySkillStream[.]Length\)/,
   );
   assert.match(
     collisionGuard,

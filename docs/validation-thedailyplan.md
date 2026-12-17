@@ -59,7 +59,7 @@ routes：37 total / 31 selected as use cases
 
 fresh benchmark（500 组 fixture、3 samples）结果为 baseline 中位数 `15,363.457875 ms`、candidate 中位数 `1,000.125 ms`、speedup `15.36153768278965x`，超过项目要求的 `3x` 门槛。
 
-Windows PowerShell 5.1 的真实 junction 场景不能由本次 macOS 验证替代。本轮 macOS 执行 `npm run test:installer:windows` 为 `11 pass, 80 skip`，Windows installer release gate 仍需 Windows 上的 CI/job 报告 `91 pass, 0 skip`。
+Windows PowerShell 5.1 的真实 junction 场景不能由本次 macOS 验证替代。本仓库已增加 GitHub Actions Windows release-gate job，CI 正在用于验证该门禁。
 
 本轮回归修复和验证：SQL Server procedure 的 `WITH EXECUTE AS OWNER`、长换行、`WITH RECOMPILE` 和 `WITH ENCRYPTION` 头部解析已加入测试；iBATIS include 展开改为迭代处理，限制深度 256、展开次数 4,096 和展开文本 256 KiB UTF-8，并对循环、重复引用及过限情况测试，超限时保留原始 statement 文本；Java 局部变量类型按方法/重载/变量索引并以源码位置二分选择最近声明，并有 40 声明与 40 调用规模回归。XML facts 版本为 `1.3.5`，SQL facts 版本为 `1.0.1`。Node.js v25.9.0 全量测试为 798 pass、0 fail、80 skip；benchmark 为 500 组生成 fixture、3 samples，baseline 中位数 `15,569.916 ms`，candidate 中位数 `939.539 ms`，speedup `16.57x`。这些检查属于当前工作区验证，尚未生成新的 TheDailyPlan 大规模/真实项目运行记录。
 
