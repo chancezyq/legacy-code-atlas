@@ -42,9 +42,55 @@ function maskSql(source) {
   return output;
 }
 
-function splitParameters(header) {
-  return header
-    .split(",")
+function procedureBodyOffset(masked, start, end) {
+  let parentheses = 0;
+  let bracketedIdentifier = false;
+  for (let index = start; index < end; index += 1) {
+    const character = masked[index];
+    const next = masked[index + 1];
+    if (bracketedIdentifier) {
+      if (character === "]" && next === "]") index += 1;
+      else if (character === "]") bracketedIdentifier = false;
+      continue;
+    }
+    if (character === "[") bracketedIdentifier = true;
+    else if (character === "(") parentheses += 1;
+    else if (character === ")") parentheses = Math.max(0, parentheses - 1);
+    else if (parentheses === 0
+      && (character === "A" || character === "a")
+      && (next === "S" || next === "s")
+      && !/[\w$#]/.test(masked[index - 1] ?? "")
+      && masked[index - 1] !== "@"
+      && !/[\w$#]/.test(masked[index + 2] ?? "")) return index;
+  }
+  return -1;
+}
+
+function splitParameters(header, maskedHeader) {
+  const parameters = [];
+  let start = 0;
+  let parentheses = 0;
+  let bracketedIdentifier = false;
+
+  for (let index = 0; index < maskedHeader.length; index += 1) {
+    const character = maskedHeader[index];
+    const next = maskedHeader[index + 1];
+    if (bracketedIdentifier) {
+      if (character === "]" && next === "]") index += 1;
+      else if (character === "]") bracketedIdentifier = false;
+      continue;
+    }
+    if (character === "[") bracketedIdentifier = true;
+    else if (character === "(") parentheses += 1;
+    else if (character === ")") parentheses = Math.max(0, parentheses - 1);
+    else if (character === "," && parentheses === 0) {
+      parameters.push(header.slice(start, index));
+      start = index + 1;
+    }
+  }
+  parameters.push(header.slice(start));
+
+  return parameters
     .map((parameter) => parameter.replace(/\s+/g, " ").trim())
     .filter((parameter) => parameter.startsWith("@"));
 }
@@ -76,9 +122,10 @@ export function parseSqlServer(content, filePath) {
     const nextDefinition = matches[index + 1]?.index ?? content.length;
     const batchEndMatch = masked.slice(match.index, nextDefinition).match(/^\s*GO\s*$/im);
     const batchEnd = batchEndMatch ? match.index + batchEndMatch.index : nextDefinition;
-    const asMatch = masked.slice(match.index, batchEnd).match(/\bAS\b/i);
-    const asOffset = asMatch ? match.index + asMatch.index : match.index + match[0].length;
-    const bodyOffset = asOffset + (asMatch?.[0].length ?? 0);
+    const headerStart = match.index + match[0].length;
+    const detectedAsOffset = procedureBodyOffset(masked, headerStart, batchEnd);
+    const asOffset = detectedAsOffset < 0 ? headerStart : detectedAsOffset;
+    const bodyOffset = detectedAsOffset < 0 ? headerStart : detectedAsOffset + 2;
     const body = content.slice(bodyOffset, batchEnd);
     const maskedBody = maskSql(body);
     const dynamicExec = maskedBody.match(/\bEXEC(?:UTE)?\s*(?:\(|@(?![A-Za-z_][\w$]*\s*=))/i);
@@ -92,7 +139,10 @@ export function parseSqlServer(content, filePath) {
     procedures.push({
       name: fullName.split(".").at(-1),
       fullName,
-      parameters: splitParameters(content.slice(match.index + match[0].length, asOffset)),
+      parameters: splitParameters(
+        content.slice(headerStart, asOffset),
+        masked.slice(headerStart, asOffset),
+      ),
       body: body.replace(/\s+/g, " ").trim(),
       reads: tables.reads,
       writes: tables.writes,

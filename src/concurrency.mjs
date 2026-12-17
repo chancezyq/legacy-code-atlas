@@ -56,13 +56,14 @@ export function runBoundedQueue(initialItems, worker, options = {}) {
   throwIfAborted(signal);
 
   return new Promise((resolve, reject) => {
-    const queue = [...initialItems];
+    let queue = [...initialItems];
+    let queueHead = 0;
     let active = 0;
     let settled = false;
 
     const cleanup = () => signal?.removeEventListener("abort", onAbort);
     const finish = () => {
-      if (settled || active !== 0 || queue.length !== 0) return;
+      if (settled || active !== 0 || queueHead !== queue.length) return;
       settled = true;
       cleanup();
       resolve();
@@ -84,8 +85,17 @@ export function runBoundedQueue(initialItems, worker, options = {}) {
     };
 
     function pump() {
-      while (!settled && active < concurrency && queue.length > 0) {
-        const item = queue.shift();
+      while (!settled && active < concurrency && queueHead < queue.length) {
+        const item = queue[queueHead];
+        queue[queueHead] = undefined;
+        queueHead += 1;
+        if (queueHead === queue.length) {
+          queue.length = 0;
+          queueHead = 0;
+        } else if (queueHead >= 1_024 && queueHead * 2 >= queue.length) {
+          queue = queue.slice(queueHead);
+          queueHead = 0;
+        }
         active += 1;
         Promise.resolve()
           .then(() => {

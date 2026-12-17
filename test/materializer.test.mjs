@@ -696,6 +696,41 @@ test("materializer keeps same-arity overloaded Java methods as separate nodes", 
     && candidate.target === "java_method:com.acme.FirstService#audit/0"), false);
 });
 
+test("materializer keeps methods assigned only to their declared types in a multi-type file", () => {
+  const javaRecord = record("src/com/acme/MultiTypes.java", "java", [
+    "package com.acme;",
+    "class First {",
+    "  public void first() {}",
+    "}",
+    "class Second {",
+    "  public void second() {}",
+    "}",
+    "class Third {",
+    "  public void third() {}",
+    "}",
+  ].join("\n"));
+  let fullListFilterReads = 0;
+  javaRecord.facts.methods = new Proxy(javaRecord.facts.methods, {
+    get(target, property, receiver) {
+      if (property === "filter") fullListFilterReads += 1;
+      return Reflect.get(target, property, receiver);
+    },
+  });
+
+  const graph = materializeRecords({
+    projectRoot,
+    records: [javaRecord],
+  });
+
+  assert.deepEqual(graph.edges.filter((candidate) => candidate.type === "declares")
+    .map(({ source, target }) => [source, target]), [
+    ["java_type:com.acme.First", "java_method:com.acme.First#first/0"],
+    ["java_type:com.acme.Second", "java_method:com.acme.Second#second/0"],
+    ["java_type:com.acme.Third", "java_method:com.acme.Third#third/0"],
+  ]);
+  assert.equal(fullListFilterReads, 0);
+});
+
 test("materializer matches interface overloads across simple and qualified parameter types", () => {
   const graph = materializeRecords({
     projectRoot,

@@ -92,6 +92,8 @@ function parseArguments(argv) {
     } else if (argv[index] === "--main-thread") {
       if (mainThread) throw new Error("--main-thread 不能重复使用");
       mainThread = true;
+    } else if (argv[index].startsWith("--") && argv[index] !== "--help") {
+      throw new Error("未知选项：" + argv[index]);
     } else positional.push(argv[index]);
   }
   return { positional, json, output, queryFile, noMatchOk, mainThread };
@@ -466,6 +468,9 @@ async function main() {
     command = `technical-doc-${action}`;
   }
   if (!input) throw new Error(`命令 ${command} 缺少项目或索引路径`);
+  if (output && command !== "analyze") {
+    throw new Error(`命令 ${command} 不支持 --output`);
+  }
 
   const rawPositionalQuery = queryParts.join(" ");
   const positionalQuery = rawPositionalQuery.trim();

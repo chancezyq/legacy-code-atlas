@@ -286,6 +286,19 @@ test("CLI rejects --output without a value before doctor dispatch", async (t) =>
   );
 });
 
+test("CLI rejects unknown and unsupported options before command dispatch", async (t) => {
+  const project = await projectCopy(t);
+
+  await assertCliError(
+    ["analyze", project, "--bogus"],
+    /未知选项.*--bogus/u,
+  );
+  await assertCliError(
+    ["overview", project, "--output", path.join(project, "unexpected.json")],
+    /overview.*不支持.*--output/u,
+  );
+});
+
 test("CLI doctor reports a stale Bun-based Atlas tool with path and hash", async (t) => {
   const project = await projectCopy(t);
   const home = await mkdtemp(path.join(tmpdir(), "legacy-atlas-cli-doctor-conflict-"));

@@ -363,6 +363,13 @@ function materializeJavaScriptRequests(graph, pendingRequests, loadingContextsBy
 
 function materializeJava(graph, record, file, sourceFile, resolverFacts) {
   const parsed = record.facts;
+  const methodsByType = new Map();
+  for (const method of parsed.methods) {
+    const typeMethods = methodsByType.get(method.ownerType) ?? [];
+    typeMethods.push(method);
+    methodsByType.set(method.ownerType, typeMethods);
+  }
+
   const typeRecords = parsed.types.map((type) => {
     const node = graph.addNode({
       type: "java_type",
@@ -382,7 +389,7 @@ function materializeJava(graph, record, file, sourceFile, resolverFacts) {
     });
     graph.addEdge({ source: sourceFile.id, target: node.id, type: "contains", confidence: 1, reason: "Java type" });
     const typeRecord = { ...type, node, methods: [] };
-    const typeMethods = parsed.methods.filter((method) => method.ownerType === type.fullName);
+    const typeMethods = methodsByType.get(type.fullName) ?? [];
     const overloadCounts = new Map();
     for (const method of typeMethods) {
       const overloadKey = `${method.name}/${method.parameters.length}`;

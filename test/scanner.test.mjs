@@ -381,6 +381,29 @@ test("bounded queue supports reentrant enqueue, rejects workers, and cleans abor
   controller.abort();
 });
 
+test("bounded queue dequeues large task lists without Array.shift and preserves FIFO order", async () => {
+  const queue = Array.from({ length: 2_001 }, (_, id) => ({ id, queueTask: true }));
+  const seen = [];
+  const originalShift = Array.prototype.shift;
+  let queueShiftCalls = 0;
+  Array.prototype.shift = function shift() {
+    if (this[0]?.queueTask === true) queueShiftCalls += 1;
+    return originalShift.call(this);
+  };
+
+  try {
+    await runBoundedQueue(queue, async (item) => {
+      seen.push(item.id);
+    }, { concurrency: 1 });
+  } finally {
+    Array.prototype.shift = originalShift;
+  }
+
+  assert.deepEqual(seen, queue.map(({ id }) => id));
+  assert.equal(queueShiftCalls, 0);
+  assert.equal(Array.prototype.shift, originalShift);
+});
+
 test("scanner promptly aborts in progress and stops scheduling new I/O", async () => {
   const root = path.resolve("virtual-mid-abort");
   const controller = new AbortController();

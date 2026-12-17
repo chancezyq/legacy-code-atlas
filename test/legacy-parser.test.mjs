@@ -23,6 +23,26 @@ GO
   assert.equal(result.procedures[0].evidence.line, 2);
 });
 
+test("SQL Server procedure parameters preserve commas inside types and defaults", () => {
+  const result = parseSqlServer(`
+CREATE PROCEDURE dbo.usp_Amount
+  @amount decimal(10,2),
+  @label nvarchar(20) = N'a,b',
+  @id int,
+  @as int
+AS
+SELECT @amount, @label, @id, @as;
+GO
+`, "db/procedures/amount.sql");
+
+  assert.deepEqual(result.procedures[0].parameters, [
+    "@amount decimal(10,2)",
+    "@label nvarchar(20) = N'a,b'",
+    "@id int",
+    "@as int",
+  ]);
+});
+
 test("SQL Server warns when EXEC target is dynamic", () => {
   const result = parseSqlServer(
     "CREATE PROCEDURE dbo.usp_Dynamic\nAS\nEXEC(@procedureName)\nGO\n",
