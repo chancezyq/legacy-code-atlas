@@ -6,7 +6,9 @@ import { fileURLToPath } from "node:url";
 const testDirectory = path.dirname(fileURLToPath(import.meta.url));
 const testFiles = readdirSync(testDirectory, { withFileTypes: true })
   .filter((entry) => entry.isFile() && entry.name.endsWith(".test.mjs"))
-  .map((entry) => path.join(testDirectory, entry.name))
+  .map((entry) => path.relative(process.cwd(), path.join(testDirectory, entry.name))
+    .split(path.sep)
+    .join("/"))
   .sort();
 
 const result = spawnSync(process.execPath, ["--test", ...testFiles], { stdio: "inherit" });

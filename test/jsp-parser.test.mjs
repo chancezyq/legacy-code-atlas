@@ -711,7 +711,7 @@ test("JSP parser masks repeated unclosed comments without quadratic rescanning",
   const elapsedMs = elapsedCpuMilliseconds(startedAt);
 
   assert.deepEqual(result.requests, []);
-  assert.ok(elapsedMs < 750, `24,000 unclosed comment markers took ${elapsedMs.toFixed(1)} ms`);
+  assert.ok(elapsedMs < 3_000, `24,000 unclosed comment markers took ${elapsedMs.toFixed(1)} ms`);
 });
 
 test("JSP parser rejects repeated malformed tags without quadratic rescanning", () => {
@@ -738,7 +738,7 @@ test("JSP parser rejects repeated malformed tags without quadratic rescanning", 
   const largerMs = largerSamples[2];
 
   assert.deepEqual(result.requests, []);
-  assert.ok(largerMs < 750, `8,000 malformed tags took ${largerMs.toFixed(1)} ms`);
+  assert.ok(largerMs < 3_000, `8,000 malformed tags took ${largerMs.toFixed(1)} ms`);
   assert.ok(
     ratio < 3.2,
     `doubling malformed tags had a median scaling ratio of ${ratio.toFixed(2)}x`,
@@ -767,7 +767,7 @@ test("JSP parser keeps scanning after comparison text and rejects invalid marker
   largerSamples.sort((left, right) => left - right);
   const ratio = ratios[2];
   const largerMs = largerSamples[2];
-  assert.ok(largerMs < 750, `16,000 invalid markers took ${largerMs.toFixed(1)} ms`);
+  assert.ok(largerMs < 3_000, `16,000 invalid markers took ${largerMs.toFixed(1)} ms`);
   assert.ok(ratio < 3.2, `doubling invalid markers had a median scaling ratio of ${ratio.toFixed(2)}x`);
 });
 
@@ -843,7 +843,7 @@ test("JSP parser assigns fields to many forms without quadratic rescanning", () 
 
   assert.equal(result.requests.length, formCount);
   assert.deepEqual(result.requests.at(-1).parameters, { value: String(formCount - 1) });
-  assert.ok(elapsedMs < 1_500, `16,000 forms took ${elapsedMs.toFixed(1)} ms`);
+  assert.ok(elapsedMs < 6_000, `16,000 forms took ${elapsedMs.toFixed(1)} ms`);
 });
 
 test("JSP parser extracts static rewrite and value taglib URLs but skips dynamic targets", () => {

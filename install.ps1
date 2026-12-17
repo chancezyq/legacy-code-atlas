@@ -206,6 +206,22 @@ function Get-InstallManifest {
     }
 }
 
+function Get-FileHash([string]$LiteralPath, [string]$Algorithm) {
+    if ($Algorithm -cne "SHA256") {
+        throw "不支持的文件哈希算法：$Algorithm"
+    }
+    $stream = [IO.File]::OpenRead($LiteralPath)
+    $sha256 = [Security.Cryptography.SHA256]::Create()
+    try {
+        return [pscustomobject]@{
+            Hash = ([BitConverter]::ToString($sha256.ComputeHash($stream))).Replace("-", "")
+        }
+    } finally {
+        $sha256.Dispose()
+        $stream.Dispose()
+    }
+}
+
 function Get-ContentHash([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path)) { return "" }
     return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash

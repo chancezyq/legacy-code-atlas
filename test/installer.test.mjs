@@ -360,7 +360,7 @@ test("Windows installer validates v1/v2 manifests and writes a one-file v3 manif
   assert.match(installer, /\^\[0-9A-Fa-f\]\{64\}\$/);
   assert.match(installer, /commands[\\/]understand\.md/);
   assert.match(installer, /tools[\\/]legacy_atlas\.ts/);
-  assert.match(installer, /Get-FileHash/);
+  assert.match(installer, /ComputeHash\(\$stream\)/);
   assert.match(installer, /commandTarget/);
   assert.match(installer, /toolTarget/);
   assert.match(installer, /commandHash/);
