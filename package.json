@@ -8,7 +8,7 @@
     "legacy-code-atlas": "./bin/legacy-code-atlas.mjs"
   },
   "scripts": {
-    "test": "node --test test/*.test.mjs",
+    "test": "node test/run-tests.mjs",
     "test:installer:windows": "node --test test/installer-windows.test.mjs",
     "test:scanner": "node --test test/scanner.test.mjs",
     "benchmark": "node benchmark/benchmark.mjs"
