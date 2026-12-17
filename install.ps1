@@ -14,7 +14,8 @@ $OwnerValueV2 = "legacy-code-atlas-install-v2"
 $OwnerValueV3 = "legacy-code-atlas-install-v3"
 $LegacyTransactionOwnerValue = "legacy-code-atlas-transaction-v1"
 $PreviousTransactionOwnerValue = "legacy-code-atlas-transaction-v2"
-$TransactionOwnerValue = "legacy-code-atlas-transaction-v3"
+$PreviousCurrentTransactionOwnerValue = "legacy-code-atlas-transaction-v3"
+$TransactionOwnerValue = "legacy-code-atlas-transaction-v4"
 $SourceRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $InstallDir = Join-Path $HOME ".legacy-code-atlas"
 $OwnerMarker = Join-Path $InstallDir ".legacy-code-atlas-owner.json"
@@ -894,13 +895,18 @@ function Get-InstallTransaction {
             [string]$ownerProperty.Value -ceq $PreviousTransactionOwnerValue -and
             (Test-ExactIntegerValue -Value $versionProperty.Value -Expected 2)
         )
-        $isCurrentTransaction = (
-            [string]$ownerProperty.Value -ceq $TransactionOwnerValue -and
+        $isPreviousCurrentTransaction = (
+            [string]$ownerProperty.Value -ceq $PreviousCurrentTransactionOwnerValue -and
             (Test-ExactIntegerValue -Value $versionProperty.Value -Expected 3)
         )
-        if (-not $isPreviousTransaction -and -not $isCurrentTransaction) {
+        $isCurrentTransaction = (
+            [string]$ownerProperty.Value -ceq $TransactionOwnerValue -and
+            (Test-ExactIntegerValue -Value $versionProperty.Value -Expected 4)
+        )
+        if (-not $isPreviousTransaction -and -not $isPreviousCurrentTransaction -and -not $isCurrentTransaction) {
             throw "事务 journal owner 或 version 无效。"
         }
+        $hasSkillTransactionState = $isPreviousCurrentTransaction -or $isCurrentTransaction
 
         $requiredProperties = @(
             "owner", "version", "id", "mode", "configDir", "manifestSha256", "skillSha256",
@@ -909,11 +915,14 @@ function Get-InstallTransaction {
             "runtimeBackup", "skillTemp", "skillBackup", "legacyToolBackup",
             "legacyCommandBackup", "manifestTemp"
         )
-        if ($isCurrentTransaction) {
+        if ($hasSkillTransactionState) {
             $requiredProperties += @(
                 "previousSkillSha256", "legacySkillSha256",
                 "legacySkillExisted", "legacySkillBackup"
             )
+        }
+        if ($isCurrentTransaction) {
+            $requiredProperties += @("agentsDirectoryExisted", "skillsDirectoryExisted")
         }
         $actualProperties = @($transaction.PSObject.Properties | ForEach-Object { $_.Name })
         if ($actualProperties.Count -ne $requiredProperties.Count) {
@@ -929,7 +938,7 @@ function Get-InstallTransaction {
             "legacyToolSha256", "legacyCommandSha256", "runtimeStage", "runtimeBackup",
             "skillTemp", "skillBackup", "legacyToolBackup", "legacyCommandBackup", "manifestTemp"
         )
-        if ($isCurrentTransaction) {
+        if ($hasSkillTransactionState) {
             $stringProperties += "previousSkillSha256", "legacySkillSha256", "legacySkillBackup"
         }
         foreach ($stringName in $stringProperties) {
@@ -941,7 +950,10 @@ function Get-InstallTransaction {
             "runtimeExisted", "skillDirectoryExisted", "skillExisted",
             "legacyToolExisted", "legacyCommandExisted"
         )
-        if ($isCurrentTransaction) { $booleanProperties += "legacySkillExisted" }
+        if ($hasSkillTransactionState) { $booleanProperties += "legacySkillExisted" }
+        if ($isCurrentTransaction) {
+            $booleanProperties += "agentsDirectoryExisted", "skillsDirectoryExisted"
+        }
         foreach ($booleanName in $booleanProperties) {
             $booleanProperty = $transaction.PSObject.Properties[$booleanName]
             if ($null -eq $booleanProperty -or $booleanProperty.Value -isnot [bool]) {
@@ -967,12 +979,18 @@ function Get-InstallTransaction {
         $previousSkillSha256 = ""
         $legacySkillSha256 = ""
         $legacySkillExisted = $false
-        if ($isCurrentTransaction) {
+        $agentsDirectoryExisted = $true
+        $skillsDirectoryExisted = $true
+        if ($hasSkillTransactionState) {
             $previousSkillSha256 = [string]$transaction.previousSkillSha256
             $legacySkillSha256 = [string]$transaction.legacySkillSha256
             $legacySkillExisted = [bool]$transaction.legacySkillExisted
         }
         if ($isCurrentTransaction) {
+            $agentsDirectoryExisted = [bool]$transaction.agentsDirectoryExisted
+            $skillsDirectoryExisted = [bool]$transaction.skillsDirectoryExisted
+        }
+        if ($hasSkillTransactionState) {
             if ($transaction.skillExisted) {
                 if (-not (Test-Sha256 $previousSkillSha256)) {
                     throw "事务 journal 已有 Agent Skill hash 无效。"
@@ -1047,7 +1065,7 @@ function Get-InstallTransaction {
             legacyCommandBackup = @([string]$transaction.legacyCommandBackup, $paths.LegacyCommandBackup)
             manifestTemp = @([string]$transaction.manifestTemp, $paths.ManifestTemp)
         }
-        if ($isCurrentTransaction) {
+        if ($hasSkillTransactionState) {
             $pathChecks["legacySkillBackup"] = @(
                 [string]$transaction.legacySkillBackup,
                 $paths.LegacySkillBackup
@@ -1062,6 +1080,11 @@ function Get-InstallTransaction {
 
         if ($transaction.skillExisted -and -not $transaction.skillDirectoryExisted) {
             throw "事务不能声明存在 Skill 文件但不存在 Skill 目录。"
+        }
+        if ($isCurrentTransaction -and
+            (($transaction.skillsDirectoryExisted -and -not $transaction.agentsDirectoryExisted) -or
+             ($transaction.skillDirectoryExisted -and -not $transaction.skillsDirectoryExisted))) {
+            throw "事务不能声明缺少 Skill namespace 的父目录。"
         }
         if ($mode -ceq "fresh" -and
             ($transaction.runtimeExisted -or $transaction.skillDirectoryExisted -or
@@ -1080,7 +1103,7 @@ function Get-InstallTransaction {
 
         return [pscustomobject]@{
             Owner = [string]$ownerProperty.Value
-            Version = $(if ($isCurrentTransaction) { 3 } else { 2 })
+            Version = $(if ($isCurrentTransaction) { 4 } elseif ($isPreviousCurrentTransaction) { 3 } else { 2 })
             Id = $transactionId
             Mode = $mode
             ConfigDir = $configDir
@@ -1094,6 +1117,8 @@ function Get-InstallTransaction {
             SkillMutationStarted = $true
             RuntimeExisted = [bool]$transaction.runtimeExisted
             SkillDirectoryExisted = [bool]$transaction.skillDirectoryExisted
+            AgentsDirectoryExisted = $agentsDirectoryExisted
+            SkillsDirectoryExisted = $skillsDirectoryExisted
             SkillExisted = [bool]$transaction.skillExisted
             LegacyToolExisted = [bool]$transaction.legacyToolExisted
             LegacyCommandExisted = [bool]$transaction.legacyCommandExisted
@@ -1225,7 +1250,7 @@ function Complete-InstallTransaction([psobject]$Transaction) {
             $cleanupFailed = $true
         }
     }
-    if ($Transaction.Version -eq 3) {
+    if ($Transaction.Version -ge 3) {
         try {
             Remove-VerifiedLegacyBackup `
                 -Backup $Transaction.SkillBackup `
@@ -1290,6 +1315,22 @@ function Complete-InstallTransaction([psobject]$Transaction) {
     }
 }
 
+function Remove-EmptyDirectoryCreatedByTransaction {
+    param(
+        [Parameter(Mandatory = $true)][string]$Directory,
+        [Parameter(Mandatory = $true)][bool]$Existed
+    )
+
+    if ($Existed) { return }
+    $directoryEntry = Get-PathEntryWithoutFollowingTarget $Directory
+    if ($null -ne $directoryEntry -and
+        $directoryEntry.PSIsContainer -and
+        -not ($directoryEntry.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
+        @(Get-ChildItem -LiteralPath $Directory -Force).Count -eq 0) {
+        Remove-Item -LiteralPath $Directory -Force
+    }
+}
+
 function Rollback-InstallTransaction([psobject]$Transaction) {
     Assert-TransactionPathsSafe $Transaction
 
@@ -1329,7 +1370,7 @@ function Rollback-InstallTransaction([psobject]$Transaction) {
         if ($null -ne (Get-PathEntryWithoutFollowingTarget $Transaction.SkillBackup)) {
             throw "Skill 变更尚未开始但出现事务 backup，拒绝继续回滚：$($Transaction.SkillBackup)"
         }
-    } elseif ($Transaction.Version -eq 3) {
+    } elseif ($Transaction.Version -ge 3) {
         Restore-TransactionFile -Target $Transaction.SkillTarget -Backup $Transaction.SkillBackup -Existed $Transaction.SkillExisted `
             -ExpectedNewSha256 $Transaction.SkillSha256 `
             -ExpectedBackupSha256 $Transaction.PreviousSkillSha256
@@ -1361,6 +1402,12 @@ function Rollback-InstallTransaction([psobject]$Transaction) {
             @(Get-ChildItem -LiteralPath $Transaction.SkillDir -Force).Count -eq 0) {
             Remove-Item -LiteralPath $Transaction.SkillDir -Force
         }
+    }
+    if ($Transaction.Version -ge 4) {
+        $skillsDirectory = Split-Path -Parent $Transaction.SkillDir
+        $agentsDirectory = Split-Path -Parent $skillsDirectory
+        Remove-EmptyDirectoryCreatedByTransaction -Directory $skillsDirectory -Existed $Transaction.SkillsDirectoryExisted
+        Remove-EmptyDirectoryCreatedByTransaction -Directory $agentsDirectory -Existed $Transaction.AgentsDirectoryExisted
     }
     if (Test-Path -LiteralPath $Transaction.RuntimeStage) {
         Remove-AtlasTree $Transaction.RuntimeStage
@@ -1400,9 +1447,13 @@ function Recover-InstallTransaction {
         )
         $isCurrentTransaction = (
             [string]$ownerProperty.Value -ceq $TransactionOwnerValue -and
+            (Test-ExactIntegerValue -Value $versionProperty.Value -Expected 4)
+        )
+        $isPreviousCurrentTransaction = (
+            [string]$ownerProperty.Value -ceq $PreviousCurrentTransactionOwnerValue -and
             (Test-ExactIntegerValue -Value $versionProperty.Value -Expected 3)
         )
-        if (-not $isPreviousTransaction -and -not $isCurrentTransaction) {
+        if (-not $isPreviousTransaction -and -not $isPreviousCurrentTransaction -and -not $isCurrentTransaction) {
             throw "事务 journal owner/version 不受支持。"
         }
     } catch {
@@ -1422,7 +1473,7 @@ function Recover-InstallTransaction {
 function Write-TransactionJournal([psobject]$Transaction) {
     $journal = [ordered]@{
         owner = $TransactionOwnerValue
-        version = 3
+        version = 4
         id = $Transaction.Id
         mode = $Transaction.Mode
         configDir = Get-CanonicalPath $Transaction.ConfigDir
@@ -1434,6 +1485,8 @@ function Write-TransactionJournal([psobject]$Transaction) {
         legacySkillSha256 = $Transaction.LegacySkillSha256
         runtimeExisted = [bool]$Transaction.RuntimeExisted
         skillDirectoryExisted = [bool]$Transaction.SkillDirectoryExisted
+        agentsDirectoryExisted = [bool]$Transaction.AgentsDirectoryExisted
+        skillsDirectoryExisted = [bool]$Transaction.SkillsDirectoryExisted
         skillExisted = [bool]$Transaction.SkillExisted
         legacyToolExisted = [bool]$Transaction.LegacyToolExisted
         legacyCommandExisted = [bool]$Transaction.LegacyCommandExisted
@@ -1502,13 +1555,17 @@ function New-InstallTransaction {
     Assert-NoReparsePointInPath -Boundary $configFull -Path $paths.LegacyToolTarget
     Assert-NoReparsePointInPath -Boundary $configFull -Path $paths.LegacyCommandTarget
     $skillDirectoryExisted = [bool]($null -ne (Get-PathEntryWithoutFollowingTarget $SkillDir))
+    $agentsDirectory = Join-Path $HOME ".agents"
+    $skillsDirectory = Join-Path $agentsDirectory "skills"
+    $agentsDirectoryExisted = [bool]($null -ne (Get-PathEntryWithoutFollowingTarget $agentsDirectory))
+    $skillsDirectoryExisted = [bool]($null -ne (Get-PathEntryWithoutFollowingTarget $skillsDirectory))
     $skillExisted = [bool]($null -ne (Get-PathEntryWithoutFollowingTarget $SkillTarget))
     if (-not $skillExisted) {
         $previousSkillSha256 = ""
     }
     return [pscustomobject]@{
         Owner = $TransactionOwnerValue
-        Version = 3
+        Version = 4
         Id = $transactionId
         Mode = $mode
         ConfigDir = Get-CanonicalPath $ConfigDir
@@ -1522,6 +1579,8 @@ function New-InstallTransaction {
         SkillMutationStarted = $false
         RuntimeExisted = [bool]($null -ne (Get-PathEntryWithoutFollowingTarget $InstallDir))
         SkillDirectoryExisted = $skillDirectoryExisted
+        AgentsDirectoryExisted = $agentsDirectoryExisted
+        SkillsDirectoryExisted = $skillsDirectoryExisted
         SkillExisted = $skillExisted
         LegacyToolExisted = [bool]($migratesTool -and $null -ne (Get-PathEntryWithoutFollowingTarget $paths.LegacyToolTarget))
         LegacyCommandExisted = [bool]($migratesCommand -and $null -ne (Get-PathEntryWithoutFollowingTarget $paths.LegacyCommandTarget))

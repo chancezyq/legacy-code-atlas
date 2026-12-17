@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { access, mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
@@ -546,7 +546,7 @@ test("Windows smoke uses isolated Windows PowerShell 5.1 to install", { skip: wi
   assert.equal(result.powerShellMinorVersion, 1);
   assert.match(result.stdout, /Legacy Code Atlas/);
   assert.match(`${result.stdout}\n${result.stderr ?? ""}`, /Agent Skill[^\r\n]*(?:唯一|唯一的)[^\r\n]*(?:入口|运行)/i);
-  assert.match(`${result.stdout}\n${result.stderr ?? ""}`, /custom tool[^\r\n]*(?:不依赖|无需)/i);
+  assert.match(`${result.stdout}\n${result.stderr ?? ""}`, /运行时入口：[^\r\n]*(?:不依赖|无需)[^\r\n]*custom tool/i);
 
   const runtimeDir = path.join(sandbox.homeDir, ".legacy-code-atlas");
   const skillTarget = path.join(sandbox.homeDir, ".agents", "skills", "atlas", "SKILL.md");
@@ -947,7 +947,7 @@ for (const targetKind of ["command", "tool"]) {
 for (const targetKind of ["skill", "tool"]) {
   test(`Windows v2 update rejects a modified owned ${targetKind} without changing state`, { skip: windowsOnly }, async (t) => {
     const sandbox = await createWindowsInstallerSandbox(t);
-    const fixture = await windowsHarness.createV2Install(sandbox);
+    const fixture = await windowsHarness.createV2Install(sandbox, { omitTool: true });
     const target = targetKind === "skill" ? fixture.skillTarget : fixture.toolTarget;
     await writeFile(target, `user modified v2 ${targetKind}\n`, "utf8");
 
@@ -1181,9 +1181,9 @@ for (const version of [1, 2, 3]) {
     test(`Windows rejects malformed v${version} ${corruption} manifest for install and uninstall with unchanged state`, { skip: windowsOnly }, async (t) => {
       const sandbox = await createWindowsInstallerSandbox(t);
       const fixture = version === 1
-        ? await createV1Install(sandbox)
+        ? await createV1Install(sandbox, { omitCommand: true, omitTool: true })
         : version === 2
-          ? await windowsHarness.createV2Install(sandbox)
+          ? await windowsHarness.createV2Install(sandbox, { omitTool: true })
           : await createV3Install(sandbox);
       const malformed = structuredClone(fixture.manifest);
       if (corruption === "owner-case") {
@@ -1347,6 +1347,36 @@ test("Windows v1 throw after moving the legacy command restores v1 and permits r
 
   await runInstaller({ installerPath, sandbox });
   assert.equal(await pathExists(fixture.commandTarget), false);
+  await assertNoTransactionArtifacts(sandbox);
+});
+
+test("Windows v1 transaction-v4 rollback removes newly created parent directories", { skip: windowsOnly }, async (t) => {
+  const sandbox = await createWindowsInstallerSandbox(t);
+  const fixture = await createV1Install(sandbox);
+  await rm(path.join(sandbox.homeDir, ".agents"), { recursive: true, force: true });
+  const before = await snapshotInstallerState(sandbox);
+  const instrumented = await windowsHarness.createInstrumentedInstaller({
+    sandbox,
+    sourceRoot,
+    phase: "after-legacy-tool",
+    action: "throw",
+  });
+
+  await assertInstrumentedFailure({
+    instrumentedInstallerPath: instrumented.installerPath,
+    sandbox,
+    message: /LEGACY_CODE_ATLAS_TEST_FAILPOINT:after-legacy-tool:throw/,
+  });
+
+  const instrumentedRoot = path.relative(sandbox.root, instrumented.sourceRoot)
+    .split(path.sep)
+    .join("/");
+  const after = (await snapshotInstallerState(sandbox)).filter(
+    (entry) => !entry.path.startsWith(instrumentedRoot),
+  );
+  assert.deepEqual(after, before);
+  assert.equal(await sha256(fixture.commandTarget), fixture.commandHash);
+  assert.equal(await sha256(fixture.toolTarget), fixture.toolHash);
   await assertNoTransactionArtifacts(sandbox);
 });
 

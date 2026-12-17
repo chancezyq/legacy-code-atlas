@@ -275,7 +275,7 @@ test("CLI doctor reports a clean runtime as JSON", async (t) => {
       OPENCODE_CONFIG_DIR: "",
     },
   });
-  assert.equal(text.stdout.includes(path.join(home, ".opencode")), true);
+  assert.equal(text.stdout.includes(JSON.stringify(path.join(home, ".opencode"))), true);
   assert.match(text.stdout, /Checked OpenCode roots:/);
 });
 

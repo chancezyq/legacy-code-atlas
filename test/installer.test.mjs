@@ -45,7 +45,7 @@ test("Skill-only v3 never ships or publishes an OpenCode TypeScript tool", async
   assert.doesNotMatch(installer, /\$ToolSource\b|integrations[\\/]opencode[\\/]tools[\\/]legacy_atlas[.]ts/);
 });
 
-test("v1 and v2 tools are retired through journal v3 while journal v2 remains recoverable", async () => {
+test("v1 and v2 tools are retired through journal v4 while journal v2 and v3 remain recoverable", async () => {
   const installer = await readFile(new URL("../install.ps1", import.meta.url), "utf8");
   const loadTransaction = topLevelFunction(installer, "Get-InstallTransaction");
   const writeJournal = topLevelFunction(installer, "Write-TransactionJournal");
@@ -55,13 +55,16 @@ test("v1 and v2 tools are retired through journal v3 while journal v2 remains re
   const rollback = topLevelFunction(installer, "Rollback-InstallTransaction");
 
   assert.match(installer, /\$PreviousTransactionOwnerValue\s*=\s*["']legacy-code-atlas-transaction-v2["']/);
-  assert.match(installer, /\$TransactionOwnerValue\s*=\s*["']legacy-code-atlas-transaction-v3["']/);
+  assert.match(installer, /\$PreviousCurrentTransactionOwnerValue\s*=\s*["']legacy-code-atlas-transaction-v3["']/);
+  assert.match(installer, /\$TransactionOwnerValue\s*=\s*["']legacy-code-atlas-transaction-v4["']/);
   assert.match(loadTransaction, /\$PreviousTransactionOwnerValue/);
   assert.match(loadTransaction, /\$TransactionOwnerValue/);
   assert.match(loadTransaction, /upgrade-v1/);
   assert.match(loadTransaction, /upgrade-v2/);
   assert.match(loadTransaction, /update-v3/);
-  assert.match(writeJournal, /version\s*=\s*3/);
+  assert.match(writeJournal, /version\s*=\s*4/);
+  assert.match(writeJournal, /agentsDirectoryExisted\s*=\s*\[bool\]\$Transaction\.AgentsDirectoryExisted/);
+  assert.match(writeJournal, /skillsDirectoryExisted\s*=\s*\[bool\]\$Transaction\.SkillsDirectoryExisted/);
   assert.match(writeJournal, /legacyToolSha256/);
   assert.match(writeJournal, /legacyToolBackup/);
   assert.doesNotMatch(writeJournal, /(?:^|[^A-Za-z])toolTemp\b|(?:^|[^A-Za-z])toolSha256\s*=/im);
@@ -387,7 +390,10 @@ test("pre-rename v2 and v3 understand Skills migrate through the recoverable tra
   assert.match(transactionPaths, /LegacySkillBackup/);
   assert.match(installer, /legacy-code-atlas-transaction-v2/);
   assert.match(installer, /legacy-code-atlas-transaction-v3/);
-  assert.match(writeJournal, /version\s*=\s*3/);
+  assert.match(installer, /legacy-code-atlas-transaction-v4/);
+  assert.match(writeJournal, /version\s*=\s*4/);
+  assert.match(writeJournal, /agentsDirectoryExisted/);
+  assert.match(writeJournal, /skillsDirectoryExisted/);
   assert.match(writeJournal, /legacySkillSha256/);
   assert.match(writeJournal, /legacySkillExisted/);
   assert.match(writeJournal, /legacySkillBackup/);
@@ -502,6 +508,17 @@ test("transaction version accepts only exact integral CLR values without narrowi
   assert.doesNotMatch(loadTransaction, /version[^\r\n]+-isnot\s+\[int\]|\[int\]\$transaction\.version/);
 });
 
+test("transaction v2 and v3 journals preserve unknown parent-directory state", async () => {
+  const installer = await readFile(new URL("../install.ps1", import.meta.url), "utf8");
+  const loadTransaction = topLevelFunction(installer, "Get-InstallTransaction");
+  const recovery = topLevelFunction(installer, "Recover-InstallTransaction");
+
+  assert.match(loadTransaction, /PreviousCurrentTransactionOwnerValue[\s\S]*Expected\s+3/);
+  assert.match(loadTransaction, /TransactionOwnerValue[\s\S]*Expected\s+4/);
+  assert.match(loadTransaction, /\$agentsDirectoryExisted\s*=\s*\$true[\s\S]*\$skillsDirectoryExisted\s*=\s*\$true/);
+  assert.match(recovery, /PreviousCurrentTransactionOwnerValue[\s\S]*Expected\s+3/);
+});
+
 test("atomic UTF-8 files and manifest hashes include the UTF-8 BOM bytes", async () => {
   const installer = await readFile(new URL("../install.ps1", import.meta.url), "utf8");
   const atomicWrite = topLevelFunction(installer, "Write-AtomicUtf8File");
@@ -579,7 +596,7 @@ test("atomic replacement and legacy retirement enforce target existence observed
   assert.match(commitManifest, /-ExpectedExisted\s+\$false/);
 });
 
-test("transaction v3 rechecks the previous Skill hash at the final replacement boundary", async () => {
+test("transaction v4 rechecks the previous Skill hash and journals parent directory state", async () => {
   const installer = await readFile(new URL("../install.ps1", import.meta.url), "utf8");
   const loadTransaction = topLevelFunction(installer, "Get-InstallTransaction");
   const writeJournal = topLevelFunction(installer, "Write-TransactionJournal");
@@ -588,6 +605,8 @@ test("transaction v3 rechecks the previous Skill hash at the final replacement b
   const replaceSkill = topLevelFunction(installer, "Replace-SkillFile");
 
   assert.match(writeJournal, /previousSkillSha256\s*=\s*\$Transaction\.PreviousSkillSha256/);
+  assert.match(writeJournal, /agentsDirectoryExisted\s*=\s*\[bool\]\$Transaction\.AgentsDirectoryExisted/);
+  assert.match(writeJournal, /skillsDirectoryExisted\s*=\s*\[bool\]\$Transaction\.SkillsDirectoryExisted/);
   assert.match(loadTransaction, /["']previousSkillSha256["']/);
   assert.match(loadTransaction, /PreviousSkillSha256\s*=\s*\$previousSkillSha256\.ToUpperInvariant\(\)/);
   assert.match(newTransaction, /PreviousSkillSha256\s*=\s*\$previousSkillSha256/);
@@ -605,7 +624,7 @@ test("transaction v3 rechecks the previous Skill hash at the final replacement b
   );
 });
 
-test("transaction v3 rollback verifies SkillBackup before replacing the current Skill", async () => {
+test("transaction v4 rollback verifies SkillBackup before replacing the current Skill", async () => {
   const installer = await readFile(new URL("../install.ps1", import.meta.url), "utf8");
   const restoreFile = topLevelFunction(installer, "Restore-TransactionFile");
   const rollback = topLevelFunction(installer, "Rollback-InstallTransaction");
@@ -627,11 +646,12 @@ test("transaction v3 rollback verifies SkillBackup before replacing the current 
   ]);
   assert.match(
     rollback,
-    /if\s*\(\$Transaction[.]Version\s+-eq\s+3\)\s*\{[\s\S]*?Restore-TransactionFile\s+-Target\s+\$Transaction[.]SkillTarget[\s\S]*?-ExpectedBackupSha256\s+\$Transaction[.]PreviousSkillSha256[\s\S]*?\}\s*else\s*\{[\s\S]*?Restore-TransactionFile\s+-Target\s+\$Transaction[.]SkillTarget/,
+    /if\s*\(\$Transaction[.]Version\s+-ge\s+3\)\s*\{[\s\S]*?Restore-TransactionFile\s+-Target\s+\$Transaction[.]SkillTarget[\s\S]*?-ExpectedBackupSha256\s+\$Transaction[.]PreviousSkillSha256[\s\S]*?\}\s*else\s*\{[\s\S]*?Restore-TransactionFile\s+-Target\s+\$Transaction[.]SkillTarget/,
   );
+  assert.match(rollback, /Remove-EmptyDirectoryCreatedByTransaction[\s\S]*\$Transaction[.]SkillsDirectoryExisted[\s\S]*Remove-EmptyDirectoryCreatedByTransaction[\s\S]*\$Transaction[.]AgentsDirectoryExisted/);
 });
 
-test("transaction v3 rollback requires the untouched old Skill when SkillBackup is missing", async () => {
+test("transaction v4 rollback requires the untouched old Skill when SkillBackup is missing", async () => {
   const installer = await readFile(new URL("../install.ps1", import.meta.url), "utf8");
   const restoreFile = topLevelFunction(installer, "Restore-TransactionFile");
 
@@ -670,12 +690,12 @@ test("same-process rollback distinguishes a rejected Skill update from an interr
     "if (-not $Transaction.SkillMutationStarted)",
     "Get-PathEntryWithoutFollowingTarget $Transaction.SkillBackup",
     'throw "Skill 变更尚未开始但出现事务 backup，拒绝继续回滚',
-    "elseif ($Transaction.Version -eq 3)",
+    "elseif ($Transaction.Version -ge 3)",
     "Restore-TransactionFile -Target $Transaction.SkillTarget",
   ]);
 });
 
-test("transaction v3 cleanup verifies SkillBackup while transaction v2 keeps its recovery path", async () => {
+test("transaction v4 cleanup verifies SkillBackup while transaction v2 keeps its recovery path", async () => {
   const installer = await readFile(new URL("../install.ps1", import.meta.url), "utf8");
   const complete = topLevelFunction(installer, "Complete-InstallTransaction");
   const removeVerifiedBackup = topLevelFunction(installer, "Remove-VerifiedLegacyBackup");
@@ -693,7 +713,7 @@ test("transaction v3 cleanup verifies SkillBackup while transaction v2 keeps its
   ]);
   assert.match(
     complete,
-    /if\s*\(\$Transaction[.]Version\s+-eq\s+3\)[\s\S]*?Remove-VerifiedLegacyBackup[\s\S]*?-Backup\s+\$Transaction[.]SkillBackup[\s\S]*?-ExpectedExisted\s+\$Transaction[.]SkillExisted[\s\S]*?-ExpectedSha256\s+\$Transaction[.]PreviousSkillSha256[\s\S]*?else\s*\{[\s\S]*?Remove-Item\s+-LiteralPath\s+\$Transaction[.]SkillBackup\s+-Force/,
+    /if\s*\(\$Transaction[.]Version\s+-ge\s+3\)[\s\S]*?Remove-VerifiedLegacyBackup[\s\S]*?-Backup\s+\$Transaction[.]SkillBackup[\s\S]*?-ExpectedExisted\s+\$Transaction[.]SkillExisted[\s\S]*?-ExpectedSha256\s+\$Transaction[.]PreviousSkillSha256[\s\S]*?else\s*\{[\s\S]*?Remove-Item\s+-LiteralPath\s+\$Transaction[.]SkillBackup\s+-Force/,
   );
   assert.match(
     complete,
