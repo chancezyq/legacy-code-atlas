@@ -117,6 +117,8 @@ The Skill runs one fixed command:
 node "$HOME/.legacy-code-atlas/bin/legacy-code-atlas.mjs" docs "$PWD"
 ```
 
+When use cases or pages exceed 200 entries, generate every batch with `--part 1`, `--part 2`, and so on. The part count is derived from the complete selected scope and covers both use cases and pages. Whole-project parts are written under `.legacy-code-atlas/docs/parts/0001/`, while scoped parts go under `.legacy-code-atlas/docs/scoped/<slug>/parts/0001/`. Default documents remain separate. The 1 MiB per-file and diagram-count limits still apply. JSON output includes the current part and total part count.
+
 It deterministically generates three Markdown documents inside the project:
 
 ```text
@@ -125,7 +127,7 @@ It deterministically generates three Markdown documents inside the project:
 .legacy-code-atlas/docs/diagrams.md    Diagrams: a Mermaid screen-navigation map, module overview flowcharts with legends (dashed edges mark heuristic relationships), and use-case sequence diagrams; GitHub/GitLab render them natively
 ```
 
-Every item is derived from index facts without model rewriting. Relationships, flows, page actions, and arrivals carry project-relative citations; visible text and field tables are page-level JSP facts and do not repeat a `file:line` citation for every item. A main flow whose minimum confidence is below `0.95` is marked as containing heuristic relationships that need manual review. Struts results are explicitly separated into `code-confirmed` and `configured-candidate` outcomes in the UCS, UIS arrivals, and Mermaid navigation map; candidates use a dashed edge or an explicit label and are never promoted merely because configuration extraction has confidence `1.00`. Output sizes are hard-capped (1 MiB per file, 200 use cases/pages, 30 flowcharts, 20 sequence diagrams) with explicit truncation notices. The documents contain source structure, paths, and SQL — treat them as company-sensitive data like the index and share them only through approved channels.
+Every item is derived from index facts without model rewriting. Relationships, flows, page actions, and arrivals carry project-relative citations; visible text and field tables are page-level JSP facts and do not repeat a `file:line` citation for every item. A main flow whose minimum confidence is below `0.95` is marked as containing heuristic relationships that need manual review. Struts results are explicitly separated into `code-confirmed` and `configured-candidate` outcomes in the UCS, UIS arrivals, and Mermaid navigation map; candidates use a dashed edge or an explicit label and are never promoted merely because configuration extraction has confidence `1.00`. Each file is capped at 1 MiB. A single run displays at most 200 use cases, 200 pages, 30 flowcharts, and 20 sequence diagrams, with explicit truncation notices. For complete large-project coverage, use `--part <number>` to generate numbered batches under `.legacy-code-atlas/docs/parts/<number>/` or `.legacy-code-atlas/docs/scoped/<slug>/parts/<number>/`. The documents contain source structure, paths, and SQL — treat them as company-sensitive data like the index and share them only through approved channels.
 
 You can also generate documents for a single module or a single feature. Ask in an ordinary message (for example "generate docs for the order module" or "document the order audit feature"); the Skill runs `prepare-query` first, writes the candidate to `.legacy-code-atlas/query.txt` through the structured `write` tool exactly as traces do, and then runs the fixed command:
 
@@ -311,4 +313,4 @@ $env:ATLAS_BENCH_SAMPLES = 3
 npm run benchmark
 ```
 
-The latest development run measured a baseline median of 15,363.46 ms and a candidate median of 1,000.13 ms, a `15.36x` speedup. Real company projects should still be measured separately.
+The previous development run on Node.js v25.9.0 measured a baseline median of 15,363.46 ms and a candidate median of 1,000.13 ms across 500 generated fixture groups and 3 samples, a `15.36x` speedup. The current working tree measured 15,569.92 ms versus 939.54 ms, a `16.57x` speedup. Real company projects should still be measured separately.

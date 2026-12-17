@@ -20,7 +20,7 @@ function memoFor(indexes) {
   return memo;
 }
 
-const localVariableCacheByArray = new WeakMap();
+const localVariableIndexesByArray = new WeakMap();
 
 // Balanced generic stripping: the previous greedy /<.*>/g removed everything
 // from the first "<" to the last ">" in the string, so a type such as
@@ -268,51 +268,93 @@ function compareEvidencePosition(left, right) {
   return leftLine - rightLine || leftColumn - rightColumn;
 }
 
-function localVariableType(localVariables, call, receiverName) {
-  // Calls in one method repeatedly ask for the same receiver: precomputing
-  // per (method, receiver) once replaces a linear scan per call.
-  let perArray = localVariableCacheByArray.get(localVariables);
-  if (!perArray) {
-    perArray = new Map();
-    localVariableCacheByArray.set(localVariables, perArray);
+function localVariableType(variableIndex, call, receiverName) {
+  const methodIndex = variableIndex.get(call.enclosingMethod);
+  if (!methodIndex) return "";
+  const arityIndexes = Number.isInteger(call.enclosingMethodArity)
+    ? [methodIndex.get(call.enclosingMethodArity)].filter(Boolean)
+    : [...methodIndex.values()];
+  const candidates = [];
+  for (const arityIndex of arityIndexes) {
+    const receiverIndex = arityIndex.get(receiverName);
+    if (!receiverIndex) continue;
+    if (!call.enclosingMethodSignature) candidates.push(receiverIndex.all);
+    else {
+      candidates.push(receiverIndex.bySignature.get(call.enclosingMethodSignature) ?? []);
+      candidates.push(receiverIndex.bySignature.get("") ?? []);
+    }
   }
-  // The result also depends on the call site: a reused local name must
-  // resolve to the nearest preceding declaration, so calls at different
-  // positions in the same method must not share a cache entry.
-  const cacheKey = [
-    call.enclosingMethod,
-    call.enclosingMethodArity,
-    call.enclosingMethodSignature,
-    receiverName,
-    call.evidence?.file ?? "",
-    call.evidence?.line ?? "",
-    call.evidence?.column ?? "",
-  ].join("\0");
-  if (perArray.has(cacheKey)) return perArray.get(cacheKey);
-  const result = localVariableTypeUncached(localVariables, call, receiverName);
-  perArray.set(cacheKey, result);
-  return result;
+  const nonEmptyCandidates = candidates.filter((entries) => entries.length > 0);
+  if (nonEmptyCandidates.length === 0) return "";
+  const callEvidence = call.evidence;
+  if (!Number.isInteger(callEvidence?.line) || !Number.isInteger(callEvidence?.column)) {
+    return nonEmptyCandidates.flat().sort((left, right) => left.ordinal - right.ordinal).at(-1)?.variable.type ?? "";
+  }
+  const callPosition = { file: callEvidence.file, line: callEvidence.line, column: callEvidence.column };
+  let selected = null;
+  for (const entries of nonEmptyCandidates) {
+    let lower = 0;
+    let upper = entries.length;
+    while (lower < upper) {
+      const middle = (lower + upper) >> 1;
+      const position = compareEvidencePosition(entries[middle].variable.evidence, callPosition);
+      if (position === null || position <= 0) lower = middle + 1;
+      else upper = middle;
+    }
+    if (lower === 0) continue;
+    const candidate = entries[lower - 1];
+    const position = selected
+      ? compareEvidencePosition(candidate.variable.evidence, selected.variable.evidence)
+      : 1;
+    if (!selected || position === null || position > 0
+      || (position === 0 && candidate.ordinal > selected.ordinal)) selected = candidate;
+  }
+  return selected?.variable.type ?? "";
 }
 
-function localVariableTypeUncached(localVariables, call, receiverName) {
-  let selected = null;
-  for (const localVariable of localVariables) {
-    if (localVariable.enclosingMethod !== call.enclosingMethod || localVariable.name !== receiverName) continue;
-    if (Number.isInteger(call.enclosingMethodArity)
-      && localVariable.enclosingMethodArity !== call.enclosingMethodArity) continue;
-    if (call.enclosingMethodSignature
-      && localVariable.enclosingMethodSignature
-      && localVariable.enclosingMethodSignature !== call.enclosingMethodSignature) continue;
-    const beforeCall = compareEvidencePosition(localVariable.evidence, call.evidence);
-    if (beforeCall !== null && beforeCall > 0) continue;
-    if (!selected) {
-      selected = localVariable;
-      continue;
+function localVariableIndex(localVariables) {
+  let index = localVariableIndexesByArray.get(localVariables);
+  if (index) return index;
+  index = new Map();
+  localVariables.forEach((variable, ordinal) => {
+    let methodIndex = index.get(variable.enclosingMethod);
+    if (!methodIndex) {
+      methodIndex = new Map();
+      index.set(variable.enclosingMethod, methodIndex);
     }
-    const afterSelected = compareEvidencePosition(localVariable.evidence, selected.evidence);
-    if (afterSelected === null || afterSelected >= 0) selected = localVariable;
+    const arity = variable.enclosingMethodArity ?? "";
+    let arityIndex = methodIndex.get(arity);
+    if (!arityIndex) {
+      arityIndex = new Map();
+      methodIndex.set(arity, arityIndex);
+    }
+    let receiverIndex = arityIndex.get(variable.name);
+    if (!receiverIndex) {
+      receiverIndex = { all: [], bySignature: new Map() };
+      arityIndex.set(variable.name, receiverIndex);
+    }
+    const entry = { variable, ordinal };
+    receiverIndex.all.push(entry);
+    const signature = variable.enclosingMethodSignature ?? "";
+    const signed = receiverIndex.bySignature.get(signature) ?? [];
+    signed.push(entry);
+    receiverIndex.bySignature.set(signature, signed);
+  });
+
+  const compareDeclarations = (left, right) => {
+    const position = compareEvidencePosition(left.variable.evidence, right.variable.evidence);
+    return position === null || position === 0 ? left.ordinal - right.ordinal : position;
+  };
+  for (const methodIndex of index.values()) {
+    for (const arityIndex of methodIndex.values()) {
+      for (const receiverIndex of arityIndex.values()) {
+        receiverIndex.all.sort(compareDeclarations);
+        for (const declarations of receiverIndex.bySignature.values()) declarations.sort(compareDeclarations);
+      }
+    }
   }
-  return selected?.type ?? "";
+  localVariableIndexesByArray.set(localVariables, index);
+  return index;
 }
 
 function routeMatches(pattern, url) {
@@ -649,10 +691,11 @@ export function resolveFacts(graph, facts) {
         (indexes.fieldsByJavaFile.get(javaFile)?.get(ownerType.fullName) ?? []).map((field) => [field.name, field.type]),
       );
       const localVariables = indexes.localVariablesByJavaFile.get(javaFile)?.get(ownerType.fullName) ?? [];
+      const localVariableTypes = localVariableIndex(localVariables);
       for (const call of indexes.callsByJavaFile.get(javaFile)?.get(ownerType.fullName) ?? []) {
         const sourceMethods = recordMethodsNamed(indexes, ownerType, call.enclosingMethod, call.enclosingMethodArity, call.enclosingMethodSignature);
         const receiverName = call.receiver.split(".").at(-1);
-        const localType = localVariableType(localVariables, call, receiverName);
+        const localType = localVariableType(localVariableTypes, call, receiverName);
         const fieldType = fieldsByName.get(receiverName) ?? "";
         const receiverType = localType || fieldType;
         const directReturnProviders = call.receiverMethod

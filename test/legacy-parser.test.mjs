@@ -43,6 +43,49 @@ GO
   ]);
 });
 
+test("SQL Server procedure header skips the EXECUTE AS principal clause", () => {
+  const result = parseSqlServer(`
+CREATE PROCEDURE dbo.usp_ExecutionContext
+  @id int
+WITH RECOMPILE, EXECUTE
+                    AS OWNER
+AS
+SELECT * FROM dbo.T_ORDER WHERE ID = @id;
+GO
+`, "db/procedures/execution-context.sql");
+
+  assert.deepEqual(result.procedures[0].parameters, ["@id int"]);
+  assert.equal(result.procedures[0].body, "SELECT * FROM dbo.T_ORDER WHERE ID = @id;");
+  assert.deepEqual(result.procedures[0].reads, ["dbo.t_order"]);
+});
+
+test("SQL Server procedure header excludes RECOMPILE options from parameters", () => {
+  const result = parseSqlServer(`
+CREATE PROCEDURE dbo.usp_Recompile
+  @id int
+WITH RECOMPILE
+AS
+SELECT * FROM dbo.T_ORDER WHERE ID = @id;
+GO
+`, "db/procedures/recompile.sql");
+
+  assert.deepEqual(result.procedures[0].parameters, ["@id int"]);
+  assert.equal(result.procedures[0].body, "SELECT * FROM dbo.T_ORDER WHERE ID = @id;");
+});
+
+test("SQL Server procedure header excludes ENCRYPTION options from parameters", () => {
+  const result = parseSqlServer(`
+CREATE PROCEDURE dbo.usp_Encrypted
+  @id int
+WITH ENCRYPTION
+AS
+SELECT * FROM dbo.T_ORDER WHERE ID = @id;
+GO
+`, "db/procedures/encrypted.sql");
+
+  assert.deepEqual(result.procedures[0].parameters, ["@id int"]);
+});
+
 test("SQL Server warns when EXEC target is dynamic", () => {
   const result = parseSqlServer(
     "CREATE PROCEDURE dbo.usp_Dynamic\nAS\nEXEC(@procedureName)\nGO\n",

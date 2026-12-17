@@ -61,7 +61,31 @@ function procedureBodyOffset(masked, start, end) {
       && (next === "S" || next === "s")
       && !/[\w$#]/.test(masked[index - 1] ?? "")
       && masked[index - 1] !== "@"
-      && !/[\w$#]/.test(masked[index + 2] ?? "")) return index;
+      && !/[\w$#]/.test(masked[index + 2] ?? "")
+      && !/\bEXECUTE\s+$/i.test(masked.slice(start, index))) return index;
+  }
+  return -1;
+}
+
+function procedureOptionsOffset(masked, start, end) {
+  let parentheses = 0;
+  let bracketedIdentifier = false;
+  for (let index = start; index < end; index += 1) {
+    const character = masked[index];
+    const next = masked[index + 1];
+    if (bracketedIdentifier) {
+      if (character === "]" && next === "]") index += 1;
+      else if (character === "]") bracketedIdentifier = false;
+      continue;
+    }
+    if (character === "[") bracketedIdentifier = true;
+    else if (character === "(") parentheses += 1;
+    else if (character === ")") parentheses = Math.max(0, parentheses - 1);
+    else if (parentheses === 0
+      && (character === "W" || character === "w")
+      && masked.slice(index, index + 4).toUpperCase() === "WITH"
+      && !/[\w$#@]/.test(masked[index - 1] ?? "")
+      && masked.slice(index, end).match(/^WITH\b[\s\S]*\b(?:RECOMPILE|ENCRYPTION|EXECUTE\s+AS)\b/i)) return index;
   }
   return -1;
 }
@@ -126,6 +150,8 @@ export function parseSqlServer(content, filePath) {
     const detectedAsOffset = procedureBodyOffset(masked, headerStart, batchEnd);
     const asOffset = detectedAsOffset < 0 ? headerStart : detectedAsOffset;
     const bodyOffset = detectedAsOffset < 0 ? headerStart : detectedAsOffset + 2;
+    const optionsOffset = procedureOptionsOffset(masked, headerStart, asOffset);
+    const parameterEnd = optionsOffset < 0 ? asOffset : optionsOffset;
     const body = content.slice(bodyOffset, batchEnd);
     const maskedBody = maskSql(body);
     const dynamicExec = maskedBody.match(/\bEXEC(?:UTE)?\s*(?:\(|@(?![A-Za-z_][\w$]*\s*=))/i);
@@ -140,8 +166,8 @@ export function parseSqlServer(content, filePath) {
       name: fullName.split(".").at(-1),
       fullName,
       parameters: splitParameters(
-        content.slice(headerStart, asOffset),
-        masked.slice(headerStart, asOffset),
+        content.slice(headerStart, parameterEnd),
+        masked.slice(headerStart, parameterEnd),
       ),
       body: body.replace(/\s+/g, " ").trim(),
       reads: tables.reads,

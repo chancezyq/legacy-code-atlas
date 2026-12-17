@@ -33,7 +33,8 @@ Usage:
   legacy-code-atlas doctor <project> [--json]
   legacy-code-atlas analyze <project> [--output <index.json>] [--main-thread] [--json]
   legacy-code-atlas docs <project> [--json]
-  legacy-code-atlas docs <project> --query-file <path> [--no-match-ok] [--json]
+  legacy-code-atlas docs <project> [--part <number>] [--json]
+  legacy-code-atlas docs <project> --query-file <path> [--no-match-ok] [--part <number>] [--json]
   legacy-code-atlas prepare-query <project>
   legacy-code-atlas technical-doc prepare <project> --query-file <path> [--no-match-ok] [--json]
   legacy-code-atlas technical-doc validate <project> --query-file <path> [--json]
@@ -75,6 +76,7 @@ function parseArguments(argv) {
   let queryFile = null;
   let noMatchOk = false;
   let mainThread = false;
+  let part = null;
   for (let index = 0; index < argv.length; index += 1) {
     if (argv[index] === "--json") json = true;
     else if (argv[index] === "--output") {
@@ -92,11 +94,18 @@ function parseArguments(argv) {
     } else if (argv[index] === "--main-thread") {
       if (mainThread) throw new Error("--main-thread 不能重复使用");
       mainThread = true;
+    } else if (argv[index] === "--part") {
+      if (part !== null) throw new Error("--part 不能重复使用");
+      const value = argv[index + 1] ?? "";
+      if (!/^\d+$/u.test(value)) throw new Error("--part 需要正整数");
+      part = Number(value);
+      if (!Number.isSafeInteger(part) || part < 1) throw new Error("--part 需要正整数");
+      index += 1;
     } else if (argv[index].startsWith("--") && argv[index] !== "--help") {
       throw new Error("未知选项：" + argv[index]);
     } else positional.push(argv[index]);
   }
-  return { positional, json, output, queryFile, noMatchOk, mainThread };
+  return { positional, json, output, queryFile, noMatchOk, mainThread, part };
 }
 
 async function writeIndex(graph, outputPath, { pretty = false } = {}) {
@@ -453,7 +462,7 @@ function renderSearch(results, query) {
 }
 
 async function main() {
-  const { positional, json, output, queryFile, noMatchOk, mainThread } = parseArguments(process.argv.slice(2));
+  const { positional, json, output, queryFile, noMatchOk, mainThread, part } = parseArguments(process.argv.slice(2));
   let [command, input, ...queryParts] = positional;
   if (!command || command === "help" || command === "--help" || command === "-h") {
     process.stdout.write(HELP);
@@ -494,6 +503,9 @@ async function main() {
   }
   if (mainThread && command !== "analyze") {
     throw new Error(`命令 ${command} 不支持 --main-thread`);
+  }
+  if (part !== null && command !== "docs") {
+    throw new Error(`命令 ${command} 不支持 --part`);
   }
 
   if (command === "doctor") {
@@ -653,12 +665,13 @@ async function main() {
       validateLogicalQuery(scopeQuery);
     }
     const graph = await loadGraph(project);
-    const model = buildDocumentModel(graph, scopeQuery === undefined ? {} : { scopeQuery });
+    const modelOptions = { ...(scopeQuery === undefined ? {} : { scopeQuery }) };
+    if (part !== null) modelOptions.part = part;
+    const model = buildDocumentModel(graph, modelOptions);
     const indexPath = await inspectStandardIndex(project);
-    const docsDir = await ensureRealAtlasSubdirectories(
-      path.dirname(indexPath),
-      scopeQuery === undefined ? ["docs"] : ["docs", "scoped", scopeSlug(scopeQuery)],
-    );
+    const docsSegments = scopeQuery === undefined ? ["docs"] : ["docs", "scoped", scopeSlug(scopeQuery)];
+    if (part !== null) docsSegments.push("parts", String(part).padStart(4, "0"));
+    const docsDir = await ensureRealAtlasSubdirectories(path.dirname(indexPath), docsSegments);
     const documents = [
       ["use-cases.md", renderUseCases(model)],
       ["ui-spec.md", renderUiSpec(model)],
@@ -674,10 +687,13 @@ async function main() {
       ? { kind: model.scope.kind, query: model.scope.query, matched: model.scope.matched }
       : null;
     if (json) {
-      process.stdout.write(`${JSON.stringify({ files, scope, stats: model.stats, truncated: model.truncated }, null, 2)}\n`);
+      process.stdout.write(`${JSON.stringify({ files, scope, part: model.part, stats: model.stats, truncated: model.truncated }, null, 2)}\n`);
     } else {
       const scopeSummary = scope
         ? [`范围：${scope.kind === "module" ? "模块" : "功能"} ${scope.query}${scope.matched ? "" : "（no match，未找到匹配，文档为空）"}`]
+        : [];
+      const partSummary = model.part
+        ? [`分批：第 ${model.part.number}/${model.part.total} 批，用例 ${model.stats.useCases}/${model.part.useCasesTotal}，页面 ${model.stats.pages}/${model.part.pagesTotal}`]
         : [];
       // The generated documents themselves carry a truncation note, but a
       // user skimming CLI output would otherwise miss that the docs are
@@ -688,6 +704,7 @@ async function main() {
       process.stdout.write([
         `文档生成完成：${model.stats.useCases} 个用例，${model.stats.pages} 个页面，${model.stats.modules} 个模块`,
         ...scopeSummary,
+        ...partSummary,
         ...truncationSummary,
         ...files.map((file) => `- ${file}`),
         "",

@@ -1051,6 +1051,22 @@ test("CLI help documents the docs command", async () => {
   const help = await run(process.execPath, [cli, "--help"]);
   assert.match(help.stdout, /docs <project>[^\n]*--json/);
   assert.match(help.stdout, /docs <project>[^\n]*--query-file[^\n]*--no-match-ok/);
+  assert.match(help.stdout, /docs <project>[^\n]*--part <number>/);
+});
+
+test("docs CLI writes numbered parts in an isolated directory", async (t) => {
+  const project = await mkdtemp(path.join(tmpdir(), "legacy-atlas-docs-parts-"));
+  t.after(() => rm(project, { recursive: true, force: true }));
+  await cp(fixtureRoot, project, { recursive: true });
+  await run(process.execPath, [cli, "analyze", project]);
+  const result = await run(process.execPath, [cli, "docs", project, "--part", "1", "--json"]);
+  const parsed = JSON.parse(result.stdout);
+  assert.equal(parsed.part.number, 1);
+  assert.equal(parsed.part.total, 1);
+  assert.ok(parsed.files.every((file) => file.includes("docs/parts/0001/")));
+  const docsDir = path.join(project, ".legacy-code-atlas", "docs");
+  assert.deepEqual((await readdir(docsDir)).sort(), ["parts"]);
+  assert.match(await readFile(path.join(project, parsed.files[0]), "utf8"), /Part 1\/1/);
 });
 
 test("document model scopes to a module by exact name", async () => {
@@ -1238,6 +1254,49 @@ test("scoped documents apply route and page caps after selecting a module", () =
   assert.equal(scoped.truncated, false, "a one-route scope must not inherit whole-project truncation");
   assert.equal(scoped.stats.routesTotal, 201);
   assert.equal(scoped.stats.pagesTotal, 201);
+});
+
+test("document model parts retain complete scoped route and page coverage", () => {
+  const evidence = [{ file: "routes.xml", line: 1, column: 1, snippet: "x" }];
+  const nodes = [];
+  const edges = [];
+  for (let index = 0; index < 205; index += 1) {
+    const suffix = String(index).padStart(3, "0");
+    const routeId = `route:/m200/view-${suffix}.do`;
+    const pageId = `page:web/m200/page-${suffix}.jsp`;
+    nodes.push(
+      { id: routeId, type: "route", name: `/m200/view-${suffix}.do`, evidence, data: {}, searchText: [] },
+      { id: pageId, type: "page", name: `page-${suffix}.jsp`, filePath: `web/m200/page-${suffix}.jsp`, evidence, data: { fields: [], visibleText: suffix }, searchText: [] },
+    );
+    edges.push({
+      id: `edge:${suffix}`,
+      source: pageId,
+      target: routeId,
+      type: "submits_to",
+      confidence: 1,
+      reason: "form request",
+      evidence,
+      data: {},
+    });
+  }
+  const graph = { nodes, edges };
+  const first = buildDocumentModel(graph, { scopeQuery: "m200", part: 1 });
+  const second = buildDocumentModel(graph, { scopeQuery: "m200", part: 2 });
+
+  assert.equal(first.part.number, 1);
+  assert.equal(first.part.total, 2);
+  assert.equal(second.part.number, 2);
+  assert.equal(second.part.total, 2);
+  assert.equal(first.useCases.length, 200);
+  assert.equal(second.useCases.length, 5);
+  assert.equal(first.pages.length, 200);
+  assert.equal(second.pages.length, 5);
+  assert.equal(first.truncated, false);
+  assert.equal(second.truncated, false);
+  assert.equal(first.stats.useCaseRoutesTotal, 205);
+  assert.equal(first.stats.pagesTotal, 205);
+  assert.equal(new Set([...first.useCases, ...second.useCases].map(({ routeId }) => routeId)).size, 205);
+  assert.equal(new Set([...first.pages, ...second.pages].map(({ pageId }) => pageId)).size, 205);
 });
 
 test("feature scope follows every reachable flow branch instead of only the displayed main flow", () => {

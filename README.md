@@ -122,6 +122,8 @@ Skill 会运行一条固定命令：
 node "$HOME/.legacy-code-atlas/bin/legacy-code-atlas.mjs" docs "$PWD"
 ```
 
+如果用例或页面超过每批 200 项，可用 `--part 1`、`--part 2` 依次生成全部批次；总批次数按完整范围中的用例和页面共同确定。全项目分批文档写入 `.legacy-code-atlas/docs/parts/0001/` 等独立目录，范围查询会写到 `.legacy-code-atlas/docs/scoped/<slug>/parts/0001/`。默认完整文档不受影响。CLI JSON 会返回当前批次及总批次数。每份文件 1 MiB 和图表数量限制仍分别生效。
+
 它在项目内确定性地生成三份 Markdown 文档：
 
 ```text
@@ -130,7 +132,8 @@ node "$HOME/.legacy-code-atlas/bin/legacy-code-atlas.mjs" docs "$PWD"
 .legacy-code-atlas/docs/diagrams.md    系统图：Mermaid 页面导航图、带图例的模块总览 flowchart（虚线为启发式关系）和用例时序图，GitHub/GitLab 可直接渲染
 ```
 
-所有内容都从索引事实推导，不经过模型改写；关系、流程、页面动作和到达方式会附项目相对引用，可见文本与字段表则以对应 JSP 的页面级事实呈现，不会为每一项重复 `file:line`。主流程置信度低于 `0.95` 时会标注含启发式关系需人工复核（文档正文为英文，便于在英文代码库团队中分享）。Struts result 会在 UCS、UIS arrival 和 Mermaid 导航图中明确区分 `code-confirmed` 与 `configured-candidate`，候选关系使用虚线或显式标签，不会因为配置提取置信度为 `1.00` 就显示成代码已返回。文档规模有硬上限（每份 1 MiB、用例/页面各 200 个、图各 30/20 个），超出会显式标注截断。这些文档包含源码结构、路径和 SQL，请与索引一样按公司敏感数据管理，只通过公司批准的渠道分享。
+
+所有内容都从索引事实推导，不经过模型改写；关系、流程、页面动作和到达方式会附项目相对引用，可见文本与字段表则以对应 JSP 的页面级事实呈现，不会为每一项重复 `file:line`。主流程置信度低于 `0.95` 时会标注含启发式关系需人工复核（文档正文为英文，便于在英文代码库团队中分享）。Struts result 会在 UCS、UIS arrival 和 Mermaid 导航图中明确区分 `code-confirmed` 与 `configured-candidate`，候选关系使用虚线或显式标签，不会因为配置提取置信度为 `1.00` 就显示成代码已返回。每份文件有 1 MiB 上限，用例、页面、图表单次最多展示 200、200、30/20 项；超限会显式标注截断。大型输出可用 `--part <number>` 分批完整覆盖用例和页面，全项目批次写入 `.legacy-code-atlas/docs/parts/<number>/`，范围批次写入 `.legacy-code-atlas/docs/scoped/<slug>/parts/<number>/`。这些文档包含源码结构、路径和 SQL，请与索引一样按公司敏感数据管理，只通过公司批准的渠道分享。
 
 也可以只为一个模块或一个功能生成文档：用普通消息提出（例如“为 order 模块生成文档”“生成订单审核功能的文档”），Skill 会像 trace 一样先运行 `prepare-query`，用 structured `write` 把候选写入 `.legacy-code-atlas/query.txt`，再运行固定命令：
 
@@ -260,7 +263,7 @@ npm run benchmark
 
 它生成可重复的 JSP/Java/iBATIS/Struts fixture，分别运行冻结的 `0.1.0` baseline 和当前候选，运行前删除两边的 `.legacy-code-atlas`，并先验证两份 Graph 字节完全一致。默认门槛是候选中位数至少比 baseline 快 `3.00x`；可以用 `ATLAS_BENCH_MIN_SPEEDUP` 做本地诊断，但发布前不要降低门槛。真实公司项目仍需单独记录文件数、源码行数、机器配置和冷/热缓存结果。
 
-本次开发机验证的 baseline 中位数为 `15,363.46 ms`，candidate 中位数为 `1,000.13 ms`，加速 `15.36x`。
+上一版历史开发机验证（Node.js v25.9.0，500 组生成 fixture、3 samples）的 baseline 中位数为 `15,363.46 ms`，candidate 中位数为 `1,000.13 ms`，加速 `15.36x`。当前工作区本轮验证中位数为 `15,467.91 ms` 对 `918.89 ms`，加速 `16.83x`。
 
 `ATLAS_BENCH_FILES=500` 表示 500 组生成 fixture，每组会生成多种源码文件；它用于稳定比较 baseline 和 candidate，不代表已经在 5 万个真实文件或 200 万行公司源码上完成容量验证。
 

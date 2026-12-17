@@ -809,6 +809,47 @@ test("resolver keeps local variables and calls inside the matching overload", ()
   ]);
 });
 
+test("resolver scans local variable declarations once per owner file", () => {
+  const graph = new GraphBuilder({ projectRoot: "/repo" });
+  const caller = type(graph, "com.acme.Caller", [{ name: "execute", arity: 0, line: 1 }]);
+  const firstService = type(graph, "com.acme.FirstService", [{ name: "audit", arity: 0, line: 10 }]);
+  const secondService = type(graph, "com.acme.SecondService", [{ name: "audit", arity: 0, line: 20 }]);
+  let methodScopeReads = 0;
+  const localVariables = Array.from({ length: 40 }, (_, index) => new Proxy({
+    ownerType: caller.fullName,
+    enclosingMethod: "execute",
+    enclosingMethodArity: 0,
+    name: "service",
+    type: index % 2 === 0 ? "FirstService" : "SecondService",
+    evidence: { file: "Caller.java", line: index * 2 + 2, column: 1, snippet: "service" },
+  }, {
+    get(target, property, receiver) {
+      if (property === "enclosingMethod") methodScopeReads += 1;
+      return Reflect.get(target, property, receiver);
+    },
+  }));
+  const calls = Array.from({ length: 40 }, (_, index) => ({
+    ownerType: caller.fullName,
+    receiver: "service",
+    method: "audit",
+    enclosingMethod: "execute",
+    enclosingMethodArity: 0,
+    evidence: { file: "Caller.java", line: index + 100, column: 1, snippet: "service.audit()" },
+  }));
+  const javaRecord = javaFile([caller], { localVariables, calls });
+  resolveFacts(graph, {
+    javaFiles: [javaRecord, javaFile([firstService]), javaFile([secondService])],
+    statements: [],
+    procedures: [],
+    routeTargets: [],
+  });
+
+  const callEdges = [...graph.edges.values()].filter((edge) => edge.type === "calls");
+  assert.equal(callEdges.length, 1);
+  assert.equal(callEdges.every((edge) => edge.target === secondService.methods[0].node.id), true);
+  assert.equal(methodScopeReads, localVariables.length + 1);
+});
+
 test("resolver keeps same-arity overloads inside the matching parameter signature", () => {
   const graph = new GraphBuilder({ projectRoot: "/repo" });
   const caller = type(graph, "com.acme.Caller", [

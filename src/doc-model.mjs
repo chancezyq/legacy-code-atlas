@@ -627,6 +627,10 @@ export function buildDocumentModel(graph, options = {}) {
     && (typeof options.scopeQuery !== "string" || !options.scopeQuery.trim())) {
     throw new TypeError("scopeQuery must be a non-empty string");
   }
+  if (options.part !== undefined
+    && (!Number.isSafeInteger(options.part) || options.part < 1)) {
+    throw new TypeError("part must be a positive safe integer");
+  }
   if (!graph || !Array.isArray(graph.nodes) || !Array.isArray(graph.edges)) {
     throw new TypeError("document model requires a validated graph index");
   }
@@ -685,9 +689,33 @@ export function buildDocumentModel(graph, options = {}) {
       outgoingBySource,
     );
   }
-  const truncatedUseCases = routeCandidates.length > MAX_USE_CASES;
-  const useCases = routeCandidates
-    .slice(0, MAX_USE_CASES)
+  const partCountFor = (count, limit) => Math.ceil(count / limit);
+  const pageNodes = graph.nodes
+    .filter((node) => node.type === "page")
+    .sort((left, right) => compareText(left.filePath ?? left.name, right.filePath ?? right.name));
+  const routesForPageScope = options.part === undefined
+    ? routeCandidates.slice(0, MAX_USE_CASES)
+    : routeCandidates;
+  const fullScopedPageIds = scope
+    ? scopedPageIds(routesForPageScope.map((route) => ({ routeId: route.id })), nodeById, incomingByTarget, outgoingBySource)
+    : null;
+  const pageCandidates = fullScopedPageIds
+    ? pageNodes.filter((page) => fullScopedPageIds.has(page.id))
+    : pageNodes;
+  const totalParts = Math.max(
+    1,
+    partCountFor(routeCandidates.length, MAX_USE_CASES),
+    partCountFor(pageCandidates.length, MAX_PAGES),
+  );
+  if (options.part !== undefined && options.part > totalParts) {
+    throw new RangeError(`part must be between 1 and ${totalParts}`);
+  }
+  const partOffset = options.part === undefined ? 0 : (options.part - 1) * MAX_USE_CASES;
+  const selectedRoutes = options.part === undefined
+    ? routeCandidates.slice(0, MAX_USE_CASES)
+    : routeCandidates.slice(partOffset, partOffset + MAX_USE_CASES);
+  const truncatedUseCases = options.part === undefined && routeCandidates.length > MAX_USE_CASES;
+  const useCases = selectedRoutes
     .map((route) => buildUseCase(
       graph,
       route,
@@ -698,18 +726,11 @@ export function buildDocumentModel(graph, options = {}) {
       requestHintIndexes,
     ));
 
-  const pageNodes = graph.nodes
-    .filter((node) => node.type === "page")
-    .sort((left, right) => compareText(left.filePath ?? left.name, right.filePath ?? right.name));
-  const pageIds = scope
-    ? scopedPageIds(useCases, nodeById, incomingByTarget, outgoingBySource)
-    : null;
-  const pageCandidates = pageIds
-    ? pageNodes.filter((page) => pageIds.has(page.id))
-    : pageNodes;
-  const truncatedPages = pageCandidates.length > MAX_PAGES;
-  const pages = pageCandidates
-    .slice(0, MAX_PAGES)
+  const selectedPages = options.part === undefined
+    ? pageCandidates.slice(0, MAX_PAGES)
+    : pageCandidates.slice((options.part - 1) * MAX_PAGES, options.part * MAX_PAGES);
+  const truncatedPages = options.part === undefined && pageCandidates.length > MAX_PAGES;
+  const pages = selectedPages
     .map((page) => buildPageSpec(
       page,
       nodeById,
@@ -734,6 +755,14 @@ export function buildDocumentModel(graph, options = {}) {
 
   return {
     scope,
+    part: options.part === undefined
+      ? null
+      : {
+          number: options.part,
+          total: totalParts,
+          useCasesTotal: routeCandidates.length,
+          pagesTotal: pageCandidates.length,
+        },
     modules,
     useCases,
     pages,

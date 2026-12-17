@@ -64,6 +64,103 @@ test("iBATIS parser expands SQL fragments before extracting tables", () => {
   assert.deepEqual(result.statements[0].reads, ["dbo.t_detail", "dbo.t_main"]);
 });
 
+test("iBATIS include expansion preserves cycle handling and repeated branches", () => {
+  const content = [
+    '<sqlMap namespace="order">',
+    '<sql id="base"> FROM dbo.T_ORDER </sql>',
+    '<sql id="left"> <include refid="base" /> </sql>',
+    '<sql id="right"> <include refid="base" /> </sql>',
+    '<sql id="cycleA"> JOIN dbo.T_CUSTOMER c <include refid="cycleB" /> </sql>',
+    '<sql id="cycleB"> JOIN dbo.T_ADDRESS a <include refid="cycleA" /> </sql>',
+    '<select id="find"> <include refid="left" /> <include refid="right" /> <include refid="cycleA" /> </select>',
+    '</sqlMap>',
+  ].join("\n");
+
+  const result = parseIbatisSqlMap(content, "sqlmap/include-branches.xml");
+
+  assert.deepEqual(result.statements[0].reads, [
+    "dbo.t_address",
+    "dbo.t_customer",
+    "dbo.t_order",
+  ]);
+});
+
+test("iBATIS include expansion reports bounded output for expansive fragment graphs", () => {
+  const fragments = ['<sql id="leaf"> FROM dbo.T_ORDER </sql>'];
+  for (let index = 0; index < 15; index += 1) {
+    const child = index === 0 ? "leaf" : "branch" + (index - 1);
+    fragments.push('<sql id="branch' + index + '"> <include refid="' + child + '" /> <include refid="' + child + '" /> </sql>');
+  }
+  const result = parseIbatisSqlMap([
+    '<sqlMap namespace="order">',
+    ...fragments,
+    '<select id="find"> <include refid="branch14" /> </select>',
+    '</sqlMap>',
+  ].join("\n"), "sqlmap/expansive-includes.xml");
+
+  assert.equal(result.statements[0].sql.length <= 256 * 1024, true);
+  assert.ok(result.warnings.some((warning) => warning.includes("include expansion limit")
+    && warning.includes("order.find")));
+});
+
+test("iBATIS preserves large statements that do not expand includes", () => {
+  const tail = "IBATIS_SEARCH_TEXT_TAIL";
+  const source = `<sqlMap namespace="large"><select id="lookup">SELECT * FROM dbo.T_ORDER WHERE NOTE = '${"S".repeat(256 * 1024 + 64)} ${tail}'</select></sqlMap>`;
+  const result = parseIbatisSqlMap(source, "sqlmap/large.xml");
+
+  assert.equal(result.statements[0].sql.includes(tail), true);
+  assert.equal(result.warnings.some((warning) => warning.includes("include expansion limit")), false);
+});
+
+test("iBATIS include output limit is measured in UTF-8 bytes", () => {
+  const content = [
+    '<sqlMap namespace="large">',
+    `<sql id="expanded">SELECT '${"界".repeat(100_000)}'</sql>`,
+    '<select id="lookup"><include refid="expanded" /></select>',
+    '</sqlMap>',
+  ].join("\n");
+  const result = parseIbatisSqlMap(content, "sqlmap/large-unicode.xml");
+
+  assert.ok(result.warnings.some((warning) => warning.includes("include expansion limit")));
+  assert.ok(Buffer.byteLength(result.statements[0].sql, "utf8") < 10_000);
+});
+
+test("iBATIS include expansion stops before a deeply nested acyclic chain overflows", () => {
+  const fragments = [];
+  for (let index = 0; index < 3_000; index += 1) {
+    const child = index + 1 < 3_000 ? "f" + (index + 1) : "leaf";
+    fragments.push('<sql id="f' + index + '"> <include refid="' + child + '" /> </sql>');
+  }
+  fragments.push('<sql id="leaf"> FROM dbo.T_ORDER </sql>');
+  const result = parseIbatisSqlMap([
+    '<sqlMap namespace="order">',
+    ...fragments,
+    '<select id="find"> <include refid="f0" /> </select>',
+    '</sqlMap>',
+  ].join("\n"), "sqlmap/deep-includes.xml");
+
+  assert.ok(result.warnings.some((warning) => warning.includes("include expansion limit")
+    && warning.includes("order.find")));
+  assert.equal(result.statements[0].sql.length <= 256 * 1024, true);
+});
+
+test("iBATIS permits a chain at the configured include-depth limit", () => {
+  const fragments = [];
+  for (let index = 0; index < 255; index += 1) {
+    fragments.push(`<sql id="f${index}"><include refid="f${index + 1}" /></sql>`);
+  }
+  fragments.push('<sql id="f255">SELECT * FROM dbo.T_ORDER</sql>');
+  const result = parseIbatisSqlMap([
+    '<sqlMap namespace="order">',
+    ...fragments,
+    '<select id="find"><include refid="f0" /></select>',
+    '</sqlMap>',
+  ].join("\n"), "sqlmap/include-depth-boundary.xml");
+
+  assert.equal(result.statements[0].sql.includes("dbo.T_ORDER"), true);
+  assert.equal(result.warnings.some((warning) => warning.includes("include expansion limit")), false);
+});
+
 test("SQL Server alias UPDATE and DELETE resolve the physical target table", () => {
   assert.deepEqual(
     extractSqlTables("UPDATE o SET o.STATUS='X' FROM dbo.T_ORDER o JOIN dbo.T_USER u ON u.ID=o.USER_ID", "update"),

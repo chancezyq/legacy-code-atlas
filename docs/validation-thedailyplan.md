@@ -44,13 +44,13 @@ routes：37 total / 31 selected as use cases
 - Struts2 parser 读取 `struts.action.extension`；未配置时维持 `.action` 默认行为。
 - `redirectAction` 沿用 action extension；JSP Struts2 tag 会用显式 namespace 区分同名 action，未提供 namespace 时仅在 action 名全局唯一时对齐。静态 `action!method` 会对齐到配置 route，并把 method 作为 evidence-scoped request hint 交给 resolver；多个 method hint 保持歧义，不会任选一个升级 outcome。
 - Struts2 `class` 为 Spring bean id 时，resolver 通过 bean 的 class 解析 Java Action；外部类或缺少源码的 entry 仍报告 warning。
-- XML parser facts 版本升至 `1.3.4`，确保旧 cache 不会复用缺少 extension 字段的结果。
+- XML parser facts 版本升至 `1.3.4`，确保旧 cache 不会复用缺少 extension 字段的结果。本轮又升至 `1.3.5`，确保 include 展开边界生效。
 - 只有具备后台入口证据的 route 才成为 UCS use case；静态资源、直接 JSP 和未解析 markup 仍保留为页面导航或 warning。
 - 相对 native form 会与唯一配置的 Struts 2 route 对齐，避免从 arrival context 复制出错误 namespace。
 - Struts outcome edge 使用 `data.outcome.framework/name/classification/codeEvidence` 区分配置候选和代码返回可能性；`confidence` 只描述配置提取，不承载该 modality。旧索引缺少或包含非法 metadata 时统一回退为 candidate。
 - 代表性主流程之外会保留有不同 Java/page/route/statement/procedure/table 的备选分支，并为每条分支独立显示 confidence；图中未展开的聚合表访问使用带 `aggregated` 标签的虚线。
 - 动态 JSP 字段名不会作为字面字段或搜索词进入 Graph；如果属于可提交表单，请求会保留 `hasDynamicParameterNames` 与 `parametersComplete=false`，且不会借用同页另一表单的字段。静态 Struts 2 `key` 可作为输入绑定名，动态字段值不会冒充静态默认值。
-- Java parser facts 版本升至 `1.4.8`，JSP parser facts 版本升至 `1.5.10`，避免复用缺少返回证据、规范类型信息、方法可见性、text block 遮罩或包含旧 markup/字段误判的 cache。
+- Java parser facts 版本升至 `1.4.8`，JSP parser facts 版本升至 `1.5.11`，避免复用缺少返回证据、规范类型信息、方法可见性、text block 遮罩或包含旧 markup/字段误判的 cache。
 - `fmt:message` 等通用 taglib resource key 目前不会作为独立 evidence 进入 UIS，这是已知限制；运行时标签仍需结合 JSP 与资源文件复核。
 
 ## 结果
@@ -59,6 +59,8 @@ routes：37 total / 31 selected as use cases
 
 fresh benchmark（500 组 fixture、3 samples）结果为 baseline 中位数 `15,363.457875 ms`、candidate 中位数 `1,000.125 ms`、speedup `15.36153768278965x`，超过项目要求的 `3x` 门槛。
 
-Windows PowerShell 5.1 的真实 junction 场景不能由本次 macOS 验证替代。当前 installer release gate 仍需在 Windows 上运行 `npm run test:installer:windows` 并达到 `91 pass, 0 skip`。
+Windows PowerShell 5.1 的真实 junction 场景不能由本次 macOS 验证替代。本轮 macOS 执行 `npm run test:installer:windows` 为 `11 pass, 80 skip`，Windows installer release gate 仍需 Windows 上的 CI/job 报告 `91 pass, 0 skip`。
+
+本轮回归修复和验证：SQL Server procedure 的 `WITH EXECUTE AS OWNER`、长换行、`WITH RECOMPILE` 和 `WITH ENCRYPTION` 头部解析已加入测试；iBATIS include 展开改为迭代处理，限制深度 256、展开次数 4,096 和展开文本 256 KiB UTF-8，并对循环、重复引用及过限情况测试，超限时保留原始 statement 文本；Java 局部变量类型按方法/重载/变量索引并以源码位置二分选择最近声明，并有 40 声明与 40 调用规模回归。XML facts 版本为 `1.3.5`，SQL facts 版本为 `1.0.1`。Node.js v25.9.0 全量测试为 798 pass、0 fail、80 skip；benchmark 为 500 组生成 fixture、3 samples，baseline 中位数 `15,569.916 ms`，candidate 中位数 `939.539 ms`，speedup `16.57x`。这些检查属于当前工作区验证，尚未生成新的 TheDailyPlan 大规模/真实项目运行记录。
 
 该样本有 8 条可解释 warning：`pickList.jsp` line 4/31 的两个动态字段名、1 个二进制 JavaScript 文件、缺少源码的 `PdfServlet`、两个 `ActionSupport` 入口，以及外部 DWR/CXF servlet。它们明确保留外部依赖或运行时不确定性，没有被强行连成已证明的业务关系。

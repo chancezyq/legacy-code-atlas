@@ -1,6 +1,10 @@
 import { createEvidenceLocator } from "../evidence.mjs";
 import { findXmlElements, parseXmlAttributes, withoutXmlComments, xmlStructureWarnings } from "./xml-utils.mjs";
 
+const MAX_EXPANDED_INCLUDE_CHARACTERS = 256 * 1024;
+const MAX_INCLUDE_EXPANSIONS = 4_096;
+const MAX_INCLUDE_DEPTH = 256;
+
 const IDENTIFIER = String.raw`(?:\[[^\]]+\]|[A-Za-z_][\w$#]*)(?:\s*\.\s*(?:\[[^\]]+\]|[A-Za-z_][\w$#]*))*`;
 
 export function normalizeTableName(value) {
@@ -140,13 +144,74 @@ function procedureSqlSource(inner) {
     .replace(/<[^>]+>/g, (tag) => tag.replace(/[^\n]/g, " "));
 }
 
-function expandIncludes(inner, fragmentMap, seen = new Set()) {
-  return inner.replace(/<include\b[^>]*\brefid\s*=\s*(["'])(.*?)\1[^>]*(?:\/\s*>|>[\s\S]*?<\/include\s*>)/gi, (_raw, _quote, refid) => {
+function includePattern() {
+  return /<include\b[^>]*\brefid\s*=\s*(["'])(.*?)\1[^>]*(?:\/\s*>|>[\s\S]*?<\/include\s*>)/gi;
+}
+
+function expandIncludes(inner, fragmentMap) {
+  const output = [];
+  const frames = [{ text: inner, cursor: 0, pattern: includePattern(), activeRefid: null }];
+  const activeRefids = new Set();
+  let outputBytes = 0;
+  let expansionCount = 0;
+  let limitReached = false;
+
+  const append = (text, expanded) => {
+    if (!expanded) {
+      output.push(text);
+      return;
+    }
+    const remaining = MAX_EXPANDED_INCLUDE_CHARACTERS - outputBytes;
+    const textBytes = Buffer.byteLength(text, "utf8");
+    let bounded = text;
+    let boundedBytes = textBytes;
+    if (textBytes > remaining) {
+      limitReached = true;
+      const characters = [];
+      boundedBytes = 0;
+      for (const character of text) {
+        const characterBytes = Buffer.byteLength(character, "utf8");
+        if (boundedBytes + characterBytes > remaining) break;
+        characters.push(character);
+        boundedBytes += characterBytes;
+      }
+      bounded = characters.join("");
+    }
+    output.push(bounded);
+    outputBytes += boundedBytes;
+  };
+
+  while (frames.length > 0 && !limitReached) {
+    const frame = frames.at(-1);
+    const match = frame.pattern.exec(frame.text);
+    if (!match) {
+      append(frame.text.slice(frame.cursor), frame.activeRefid !== null);
+      frames.pop();
+      if (frame.activeRefid !== null) activeRefids.delete(frame.activeRefid);
+      continue;
+    }
+
+    append(frame.text.slice(frame.cursor, match.index), frame.activeRefid !== null);
+    frame.cursor = match.index + match[0].length;
+    const refid = match[2];
     const shortId = refid.split(".").at(-1);
     const fragment = fragmentMap.get(refid) ?? fragmentMap.get(shortId);
-    if (!fragment || seen.has(refid)) return " ";
-    return expandIncludes(fragment, fragmentMap, new Set([...seen, refid]));
-  });
+    if (!fragment || activeRefids.has(refid)) {
+      append(" ", frame.activeRefid !== null);
+      continue;
+    }
+    if (expansionCount >= MAX_INCLUDE_EXPANSIONS || frames.length - 1 >= MAX_INCLUDE_DEPTH) {
+      append(match[0], frame.activeRefid !== null);
+      limitReached = true;
+      continue;
+    }
+
+    expansionCount += 1;
+    activeRefids.add(refid);
+    frames.push({ text: fragment, cursor: 0, pattern: includePattern(), activeRefid: refid });
+  }
+
+  return { text: limitReached ? inner : output.join(""), limitReached };
 }
 
 export function parseIbatisSqlMap(content, filePath) {
@@ -177,13 +242,17 @@ export function parseIbatisSqlMap(content, filePath) {
     for (const element of findXmlElements(source, type, filePath, locator)) {
       const id = element.attributes.id ?? "";
       if (!id) continue;
-      const expandedInner = expandIncludes(element.inner, fragmentMap);
+      const expansion = expandIncludes(element.inner, fragmentMap);
+      const expandedInner = expansion.text;
       const sql = sqlText(expandedInner);
       const includes = [...element.inner.matchAll(/<include\b[^>]*\brefid\s*=\s*(["'])(.*?)\1[^>]*\/?\s*>/gi)]
         .map((match) => match[2]);
       const tables = extractSqlTables(sql, type);
       const procedureName = referencedProcedure(procedureSqlSource(expandedInner));
       const fullId = namespace ? `${namespace}.${id}` : id;
+      if (expansion.limitReached) {
+        warnings.push(`iBATIS include expansion limit reached in statement ${fullId} at ${element.evidence.file}:${element.evidence.line}`);
+      }
       if (type === "procedure" && !procedureName) {
         warnings.push(`unresolved SQL Server procedure target in iBATIS statement ${fullId} at ${element.evidence.file}:${element.evidence.line}`);
       }

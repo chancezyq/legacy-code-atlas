@@ -177,6 +177,11 @@ function scopeLine(model) {
   return `> Scope: ${kind} \`${renderInlineText(model.scope.query)}\`${matched}`;
 }
 
+function partLine(model) {
+  if (!model.part) return "";
+  return `> Part ${model.part.number}/${model.part.total}. All parts cover ${model.part.useCasesTotal} use cases and ${model.part.pagesTotal} pages.`;
+}
+
 export function renderUseCases(model) {
   const writer = createWriter();
   writer.lines(
@@ -186,6 +191,8 @@ export function renderUseCases(model) {
   );
   const scope = scopeLine(model);
   if (scope) writer.line(scope);
+  const part = partLine(model);
+  if (part) writer.line(part);
   if (model.truncated) writer.lines("", MODEL_TRUNCATION_NOTICE);
   if (model.useCases.length === 0) writer.lines("", "- No use cases were found in the selected index or scope.");
 
@@ -298,6 +305,8 @@ export function renderUiSpec(model) {
   );
   const scope = scopeLine(model);
   if (scope) writer.line(scope);
+  const part = partLine(model);
+  if (part) writer.line(part);
   if (model.truncated) writer.lines("", MODEL_TRUNCATION_NOTICE);
   if (model.pages.length === 0) writer.lines("", "- No pages were found in the selected index or scope.");
 
@@ -622,6 +631,8 @@ export function renderDiagrams(model) {
   );
   const scope = scopeLine(model);
   if (scope) writer.line(scope);
+  const part = partLine(model);
+  if (part) writer.line(part);
   if (model.truncated) writer.lines("", MODEL_TRUNCATION_NOTICE);
   if (model.useCases.length === 0) writer.lines("", "- No diagram relationships were found in the selected index or scope.");
 

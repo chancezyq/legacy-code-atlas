@@ -25,8 +25,11 @@ export const PARSER_VERSIONS = Object.freeze({
   // pre-fix JSP facts to be re-parsed.
   jsp: "1.5.11",
   javascript: "1.1.2",
-  xml: "1.3.4",
-  sql: "1.0.0",
+  // 1.3.5: iBATIS include expansion is iterative and bounded by depth,
+  // expansion count, and UTF-8 output bytes. Re-parse cached XML facts.
+  xml: "1.3.5",
+  // 1.0.1: skip EXECUTE AS principal options when locating a procedure body.
+  sql: "1.0.1",
   // 1.0.1: properties values and evidence snippets are sanitized for
   // control characters (previously a decoded escape such as \n or \u0007
   // produced an index that failed validation and aborted the scan).
