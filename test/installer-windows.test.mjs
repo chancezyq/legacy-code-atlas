@@ -1139,7 +1139,7 @@ for (const maliciousKind of ["agent-skill", "opencode-tool"]) {
     const sandbox = await createWindowsInstallerSandbox(t);
     const outsideTarget = path.join(sandbox.root, `outside-${maliciousKind}.txt`);
     await writeFile(outsideTarget, "outside target\n", "utf8");
-    const fixture = await windowsHarness.createV2Install(sandbox);
+    const fixture = await windowsHarness.createV2Install(sandbox, { omitTool: true });
     const maliciousManifest = structuredClone(fixture.manifest);
     maliciousManifest.ownedFiles.find((entry) => entry.kind === maliciousKind).path = outsideTarget;
     await writeFile(
